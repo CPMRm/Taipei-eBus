@@ -919,7 +919,7 @@
         if (last) {
           const parts = last.split(':').map(Number);
           const lastMin = parts[0] * 60 + parts[1];
-          const diff = lastMin - nowMin;
+          let diff = lastMin - nowMin; if (nowMin < 240 && lastMin > 720) diff -= 1440;
           if (diff >= 0 && diff <= 60) message = `⚠️ 往${dest} 末班車 ${last} 發車`;
           else if (diff < 0 && diff >= -240 && busesRunning) message = `⚠️ 往${dest} 末班車已於 ${last} 發車`;
         } else if (now.getHours() >= 21 && realTimeBuses.filter(b => b.Direction === currentDirection).length === 1) {
