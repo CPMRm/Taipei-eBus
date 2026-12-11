@@ -383,8 +383,8 @@
           const cityLabel = st._city === 'Taipei' ? '臺北市' : '新北市';
           const dist = st._distance != null ? (st._distance < 1000 ? Math.round(st._distance) + ' m' : (st._distance / 1000).toFixed(1) + ' km') : '';
           return `
-          <button onclick="openStationBoard(${i})" style="display:flex;align-items:center;gap:8px;width:100%"class="w-full flex items-center justify-between gap-2 p-3 bg-blue-50 hover:bg-blue-100 rounded-xl border border-blue-100 active:scale-[0.98] transition text-left">
-            <span class="font-bold text-blue-700 text-sm text-left" style="flex:0 0 75%;min-width:0;text-align:left"><span class="font-bold text-blue-700 text-sm">${st.StationName.Zh_tw}</span><span class="block text-xs text-gray-500 truncate">${routes.join('、')}</span></span>
+          <button onclick="openStationBoard(${i})"class="w-full flex items-center justify-between gap-2 p-3 bg-blue-50 hover:bg-blue-100 rounded-xl border border-blue-100 active:scale-[0.98] transition text-left">
+            <span class="font-bold text-blue-700 text-sm flex-shrink-0">${st.StationName.Zh_tw}</span><span class="text-xs text-gray-500 truncate flex-1" style="min-width:0">${routes.join('、')}</span>
             
             ${dist ? `<span class="text-[10px] text-gray-500 flex-shrink-0">${dist}</span>` : ''}
             <span class="text-[10px] px-1.5 py-0.5 rounded bg-white text-gray-500 border border-gray-200 flex-shrink-0">${cityLabel}</span>
