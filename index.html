@@ -392,12 +392,12 @@
           const cityLabel = st._city === 'Taipei' ? '臺北市' : '新北市';
           const dist = st._distance != null ? (st._distance < 1000 ? Math.round(st._distance) + ' m' : (st._distance / 1000).toFixed(1) + ' km') : '';
           return `
-          <button onclick="openStationBoard(${i})" class="w-full bg-white rounded-xl border border-gray-100 active:scale-[0.98] transition text-left" style="display:block;padding:12px;margin-bottom:6px"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
-            <span class="font-bold text-gray-800" style="font-size:15px">${st.StationName.Zh_tw}</span>
+          <div onclick="openStationBoard(${i})" class="w-full bg-white rounded-xl border border-gray-100" style="display:block;padding:12px;margin-bottom:6px;cursor:pointer;text-align:left"><div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+            <span class="font-bold text-gray-800" style="font-size:15px;white-space:nowrap">${st.StationName.Zh_tw}</span>
             
             ${dist ? `<span class="text-[10px] text-gray-500 flex-shrink-0">${dist}</span>` : ''}
             <span class="text-[10px] px-1.5 py-0.5 rounded bg-white text-gray-500 border border-gray-200 flex-shrink-0">${cityLabel}</span>
-          </button>`;
+          </div>`;
         }).join('');
       }
       container.classList.remove('hidden');
@@ -840,7 +840,7 @@
           <button onclick="selectRouteCandidate(${i})" class="w-full flex items-center justify-between gap-2 p-3 bg-blue-50 hover:bg-blue-100 rounded-xl border border-blue-100 active:scale-[0.98] transition text-left">
             <span class="font-bold text-blue-700 text-sm flex-shrink-0">${c.name}</span>
             <span class="flex-1 text-xs text-gray-500 truncate">${from} → ${to}</span>
-            <span class="text-[10px] px-1.5 py-0.5 rounded bg-white text-gray-500 border border-gray-200 flex-shrink-0">${cityLabel}</span></div><div class="text-gray-500" style="font-size:12px;margin-top:3px;line-height:1.5;text-align:left">${routes.join('、')}</div>${st.StationAddress ? `<div class="text-gray-400" style="font-size:11px;margin-top:1px;text-align:left">${st.StationAddress}</div>` : ''}<div class="text-gray-400" style="font-size:11px;margin-top:1px;text-align:left">${st.StationPosition ? st.StationPosition.PositionLat.toFixed(5) + ', ' + st.StationPosition.PositionLon.toFixed(5) : ''}</div>
+            <span class="text-[10px] px-1.5 py-0.5 rounded bg-white text-gray-500 border border-gray-200 flex-shrink-0">${cityLabel}</span></div><div class="text-gray-500" style="font-size:12px;margin-top:3px;line-height:1.5;text-align:left;color:#6b7280">${routes.join('、')}</div>${st.StationAddress ? `<div class="text-gray-400" style="font-size:11px;margin-top:1px;text-align:left;color:#9ca3af">${st.StationAddress}</div>` : ''}<div class="text-gray-400" style="font-size:11px;margin-top:1px;text-align:left;color:#9ca3af">${st.StationPosition ? st.StationPosition.PositionLat.toFixed(5) + ', ' + st.StationPosition.PositionLon.toFixed(5) : ''}</div>
           </button>`;
       }).join('');
       container.classList.remove('hidden');
