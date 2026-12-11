@@ -434,6 +434,7 @@
         stopsLayerGroup.clearLayers();
         busMarkers.clear();
         stopMarkers.clear();
+        realTimeBuses = [];
 
         [0, 1].forEach(dir => {
           const dirStops = routeData.find(r => r.Direction === dir);
@@ -464,6 +465,16 @@
 
         renderRouteBase();
         await fetchLiveDynamicData(requestId);
+
+        // 預設方向沒車、另一方向有車時，自動切換到有車的方向
+        if (requestId === activeRequestId) {
+          const hasBus = (dir) =>
+            realTimeBuses.some(b => b.Direction === dir) ||
+            (busDataCache[dir] || []).some(s => s.StopStatus === 0 && s.EstimateTime != null);
+          if (!hasBus(currentDirection) && hasBus(1 - currentDirection)) {
+            switchDirection(1 - currentDirection);
+          }
+        }
 
         if (requestId === activeRequestId) {
           calculateNearestStop();
