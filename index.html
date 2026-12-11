@@ -350,7 +350,7 @@
       document.getElementById('route-results').classList.add('hidden');
     }
 
-    async function searchStationsFromInput() {
+    function stationCityLabel(st) {   const cities = st._cities && st._cities.length ? st._cities : [st._city];   return cities.length > 1 ? '雙北' : (cities[0] === 'Taipei' ? '臺北市' : '新北市'); } function mergeStationInto(found, st, city, distance) {   const key = st.StationID || (city + ':' + ((st.StationName && st.StationName.Zh_tw) || ''));   const stops = (st.Stops || []).map(s => ({ ...s, _city: city }));   const existing = found.get(key);   if (!existing) {     const merged = { ...st, _city: city, _cities: [city], Stops: stops };     if (distance != null) merged._distance = distance;     found.set(key, merged);     return;   }   if (!existing._cities.includes(city)) existing._cities.push(city);   const stopKey = s => s._city + ':' + s.StopID + ':' + ((s.RouteName && s.RouteName.Zh_tw) || '');   const seenStops = new Set(existing.Stops.map(stopKey));   stops.forEach(s => { if (!seenStops.has(stopKey(s))) { seenStops.add(stopKey(s)); existing.Stops.push(s); } });   if (!existing.StationAddress && st.StationAddress) existing.StationAddress = st.StationAddress;   if ((!existing.StationPosition || !existing.StationPosition.PositionLat) && st.StationPosition) existing.StationPosition = st.StationPosition;   if (distance != null && (existing._distance == null || distance < existing._distance)) existing._distance = distance; } async function searchStationsFromInput() {
       const val = document.getElementById('route-input').value.trim();
       if (!val) return;
       expandSheet();
@@ -360,7 +360,7 @@
         for (const city of ['Taipei', 'NewTaipei']) {
           const res = await fetchWithRetry(`${RENDER_PROXY_URL}/Station/City/${city}?$filter=contains(StationName/Zh_tw, '${encodeURIComponent(val)}')&$format=JSON`, 2, 1000);
           const data = res ? await res.json() : null;
-          if (Array.isArray(data)) data.forEach(st => found.set(city + ':' + st.StationID, { ...st, _city: city }));
+          if (Array.isArray(data)) data.forEach(st => mergeStationInto(found, st, city));
         }
         stationCandidates = [...found.values()]
           .sort((a, b) => (b.StationName.Zh_tw === val) - (a.StationName.Zh_tw === val) || a.StationName.Zh_tw.length - b.StationName.Zh_tw.length)
@@ -389,7 +389,7 @@
       } else {
         container.innerHTML = (note ? `<div class="p-2 text-xs text-gray-500">${note}</div>` : '') + list.map((st, i) => {
           const routes = [...new Set((st.Stops || []).map(s => s.RouteName && s.RouteName.Zh_tw).filter(Boolean))];
-          const cityLabel = st._city === 'Taipei' ? '臺北市' : '新北市';
+          const cityLabel = stationCityLabel(st);
           const dist = st._distance != null ? (st._distance < 1000 ? Math.round(st._distance) + ' m' : (st._distance / 1000).toFixed(1) + ' km') : '';
           return `
           <div role="button" onclick="openStationBoard(${i})" class="w-full bg-white rounded-xl border border-gray-100" style="display:block;padding:12px;margin-bottom:6px;cursor:pointer;text-align:left"><span style="display:flex;width:100%;box-sizing:border-box;justify-content:space-between;align-items:center;gap:8px">
@@ -433,15 +433,15 @@
     async function fetchStationArrivals() {
       const st = currentStation;
       if (!st || currentView !== 'station') return;
-      const stopIDs = [...new Set((st.Stops || []).map(s => s.StopID).filter(Boolean))];
+      const stopRefs = [...new Map((st.Stops || []).filter(s => s.StopID).map(s => { const city = s._city || st._city; return [city + ':' + s.StopID, { city, stopID: s.StopID }]; })).values()];
       let entries = [];
       try {
-        const results = await Promise.all(stopIDs.map(async (stopID) => {
-          const res = await fetchWithRetry(`${RENDER_PROXY_URL}/EstimatedTimeOfArrival/City/${st._city}?$filter=StopID eq '${stopID}'&$format=JSON`, 1, 500);
+        const results = await Promise.all(stopRefs.map(async (stopRef) => {
+          const res = await fetchWithRetry(`${RENDER_PROXY_URL}/EstimatedTimeOfArrival/City/${stopRef.city}?$filter=StopID eq '${stopRef.stopID}'&$format=JSON`, 1, 500);
           const data = res ? await res.json() : null;
-          return Array.isArray(data) ? data : [];
+          return Array.isArray(data) ? data.map(e => ({ ...e, _city: stopRef.city })) : [];
         }));
-        entries = results.flat();
+        const seenArrivals = new Set(); entries = results.flat().filter(e => { const k = [(e.RouteName && e.RouteName.Zh_tw) || '', e.Direction, e.StopID].join('|'); if (seenArrivals.has(k)) return false; seenArrivals.add(k); return true; });
       } catch (e) {
         console.warn('站牌到站資料載入失敗', e);
       }
@@ -451,7 +451,7 @@
         const eb = b.EstimateTime != null ? b.EstimateTime : Infinity;
         return ea - eb || (a.RouteName.Zh_tw || '').localeCompare(b.RouteName.Zh_tw || '');
       });
-      const cityLabel = st._city === 'Taipei' ? '臺北市' : '新北市';
+      const cityLabel = stationCityLabel(st);
       const header = `
         <div class="flex items-center gap-2 p-3 bg-blue-50 rounded-xl border border-blue-100 mb-2">
           <button onclick="closeStationBoard()" class="text-blue-600 text-sm font-bold flex-shrink-0"><i class="fa-solid fa-arrow-left"></i> 返回</button>
@@ -462,7 +462,7 @@
         const eta = formatEstimateTime(e.EstimateTime, e.StopStatus);
         const routeName = (e.RouteName && e.RouteName.Zh_tw) || '';
         return `
-        <button onclick="openArrivalRoute('${routeName.replace(/'/g, '')}', '${st._city}', ${e.Direction === 1 ? 1 : 0})" class="w-full flex items-center justify-between gap-2 p-3 bg-white hover:bg-gray-50 rounded-xl border border-gray-100 active:scale-[0.98] transition text-left mb-1.5">
+        <button onclick="openArrivalRoute('${routeName.replace(/'/g, '')}', '${e._city || st._city}', ${e.Direction === 1 ? 1 : 0})" class="w-full flex items-center justify-between gap-2 p-3 bg-white hover:bg-gray-50 rounded-xl border border-gray-100 active:scale-[0.98] transition text-left mb-1.5">
           <span class="font-bold text-gray-800 text-sm truncate">${routeName}</span>
           <span class="flex items-center gap-2 flex-shrink-0 ml-auto"><span class="text-xs font-bold px-2 py-1 rounded-lg min-w-[4.5rem] text-center ${eta.bgClass}">${eta.text}</span></span>
         </button>`;
@@ -491,7 +491,7 @@
         if (Array.isArray(data)) data.forEach(st => {
           const pos = st.StationPosition || {};
           const distance = (pos.PositionLat && pos.PositionLon) ? getDistanceInMeters(lat, lon, pos.PositionLat, pos.PositionLon) : Infinity;
-          found.set(city + ':' + st.StationID, { ...st, _city: city, _distance: distance });
+          mergeStationInto(found, st, city, distance);
         });
       }
       return [...found.values()].sort((a, b) => a._distance - b._distance).slice(0, 20);
