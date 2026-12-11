@@ -128,6 +128,7 @@
             <div class="flex bg-gray-100 rounded-xl p-1 mb-2 text-sm font-bold">
         <button id="mode-route-btn" onclick="setSearchMode('route')" class="flex-1 py-1.5 rounded-lg bg-white text-blue-600 shadow-sm transition">路線</button>
         <button id="mode-station-btn" onclick="setSearchMode('station')" class="flex-1 py-1.5 rounded-lg text-gray-500 transition">站牌</button>
+        <button onclick="showNearbyStations()" class="flex-1 py-1.5 rounded-lg text-gray-500 transition"><i class="fa-solid fa-location-dot"></i> 附近站牌</button>
       </div>
       <div class="flex gap-2">
         <div class="relative flex-1">
@@ -217,6 +218,8 @@
     let currentStation = null;
     let currentView = 'route';
     let stationMarker = null;
+    let nearbyMarkers = null;
+    let userLocationTime = 0;
     let preselectedRoute = null;
     let routeShapes = { 0: null, 1: null };
     let preferredCity = null;
@@ -382,7 +385,7 @@
           return `
           <button onclick="openStationBoard(${i})" class="w-full flex items-center justify-between gap-2 p-3 bg-blue-50 hover:bg-blue-100 rounded-xl border border-blue-100 active:scale-[0.98] transition text-left">
             <span class="font-bold text-blue-700 text-sm flex-shrink-0">${st.StationName.Zh_tw}</span>
-            <span class="text-xs text-gray-500 truncate flex-1">${routes.join('、')}</span>
+            <span class="text-xs text-gray-500 truncate flex-1 min-w-0">${routes.join('、')}</span>
             ${dist ? `<span class="text-[10px] text-gray-500 flex-shrink-0">${dist}</span>` : ''}
             <span class="text-[10px] px-1.5 py-0.5 rounded bg-white text-gray-500 border border-gray-200 flex-shrink-0">${cityLabel}</span>
           </button>`;
@@ -467,6 +470,58 @@
       searchBusRouteByName(routeName, true);
     }
 
+    // --- 附近站牌 ---
+    async function fetchNearbyStations(lat, lon, radius) {
+      const found = new Map();
+      for (const city of ['Taipei', 'NewTaipei']) {
+        const res = await fetchWithRetry(`${RENDER_PROXY_URL}/Station/City/${city}?$spatialFilter=nearby(${lat.toFixed(6)},${lon.toFixed(6)},${radius})&$format=JSON`, 2, 1000);
+        const data = res ? await res.json() : null;
+        if (Array.isArray(data)) data.forEach(st => {
+          const pos = st.StationPosition || {};
+          const distance = (pos.PositionLat && pos.PositionLon) ? getDistanceInMeters(lat, lon, pos.PositionLat, pos.PositionLon) : Infinity;
+          found.set(city + ':' + st.StationID, { ...st, _city: city, _distance: distance });
+        });
+      }
+      return [...found.values()].sort((a, b) => a._distance - b._distance).slice(0, 20);
+    }
+
+    async function showNearbyStations() {
+      expandSheet();
+      showLoadingBanner(true);
+      renderStationList([], '定位中，請稍候…');
+      try {
+        let lat, lon;
+        if (userLatLng && Date.now() - userLocationTime < 5 * 60 * 1000) {
+          [lat, lon] = userLatLng;
+        } else {
+          const pos = await new Promise((resolve, reject) => {
+            if (!navigator.geolocation) { reject(new Error('unsupported')); return; }
+            navigator.geolocation.getCurrentPosition(resolve, reject, { timeout: 10000 });
+          });
+          lat = pos.coords.latitude;
+          lon = pos.coords.longitude;
+          userLatLng = [lat, lon];
+          userLocationTime = Date.now();
+        }
+        let list = await fetchNearbyStations(lat, lon, 500);
+        let note = '';
+        if (!list.length) {
+          list = await fetchNearbyStations(lat, lon, 1000);
+          note = '500 公尺內無站牌，已擴大搜尋至 1 公里';
+        }
+        stationCandidates = list;
+        if (nearbyMarkers) map.removeLayer(nearbyMarkers);
+        nearbyMarkers = L.layerGroup(list.map(st => L.circleMarker([st.StationPosition.PositionLat, st.StationPosition.PositionLon], { radius: 7, color: '#2563eb', fillColor: '#3b82f6', fillOpacity: 0.8 }).bindPopup(st.StationName.Zh_tw))).addTo(map);
+        map.flyTo([lat, lon], 16);
+        renderStationList(list, list.length ? note : '1 公里內找不到站牌');
+      } catch (e) {
+        console.warn('附近站牌查詢失敗', e);
+        renderStationList([], '無法取得定位，請允許瀏覽器定位權限後再試');
+      } finally {
+        showLoadingBanner(false);
+      }
+    }
+
     function triggerSearchFromInput() {
       if (searchMode === 'station') { searchStationsFromInput(); return; }
       triggerRouteSearchFromInput();
@@ -485,6 +540,7 @@
             const lat = position.coords.latitude;
             const lng = position.coords.longitude;
             userLatLng = [lat, lng];
+        userLocationTime = Date.now();
 
             if (userMarker) {
               userMarker.setLatLng(userLatLng);
