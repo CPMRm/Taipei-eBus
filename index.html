@@ -125,7 +125,11 @@
       <div class="w-12 h-1.5 bg-gray-300 rounded-full mx-auto mb-3 cursor-pointer" onclick="toggleSheet()"></div>
       
       <!-- 搜尋列與收藏按鈕 -->
-      <div class="flex gap-2">
+            <div class="flex bg-gray-100 rounded-xl p-1 mb-2 text-sm font-bold">
+        <button id="mode-route-btn" onclick="setSearchMode('route')" class="flex-1 py-1.5 rounded-lg bg-white text-blue-600 shadow-sm transition">路線</button>
+        <button id="mode-station-btn" onclick="setSearchMode('station')" class="flex-1 py-1.5 rounded-lg text-gray-500 transition">站牌</button>
+      </div>
+      <div class="flex gap-2">
         <div class="relative flex-1">
           <i class="fa-solid fa-magnifying-glass absolute left-3 top-1/2 -translate-y-1/2 text-gray-400"></i>
           <input type="text" id="route-input" placeholder="搜尋公車 (如: 307, 265, 承德幹線)" 
@@ -208,6 +212,11 @@
     let busDataCache = { 0: [], 1: [] };
     let realTimeBuses = [];
     let routeCandidates = [];
+    let searchMode = 'route';
+    let stationCandidates = [];
+    let currentStation = null;
+    let currentView = 'route';
+    let stationMarker = null;
     let preselectedRoute = null;
     let routeShapes = { 0: null, 1: null };
     let preferredCity = null;
@@ -321,7 +330,149 @@
       searchBusRouteByName(routeName, true);
     }
 
-    function triggerSearchFromInput() {
+    // --- 站牌搜尋與站牌看板 ---
+    function setSearchMode(mode) {
+      searchMode = mode;
+      const routeBtn = document.getElementById('mode-route-btn');
+      const stationBtn = document.getElementById('mode-station-btn');
+      const activeCls = 'flex-1 py-1.5 rounded-lg bg-white text-blue-600 shadow-sm transition';
+      const idleCls = 'flex-1 py-1.5 rounded-lg text-gray-500 transition';
+      if (routeBtn) routeBtn.className = mode === 'route' ? activeCls : idleCls;
+      if (stationBtn) stationBtn.className = mode === 'station' ? activeCls : idleCls;
+      const input = document.getElementById('route-input');
+      if (input) input.placeholder = mode === 'station' ? '搜尋站牌 (如: 福德里、捷運西門站)' : '搜尋公車路線 (如: 307, 667, 265區)';
+      const bookmarkBtn = document.getElementById('bookmark-btn');
+      if (bookmarkBtn) bookmarkBtn.classList.toggle('hidden', mode === 'station');
+      document.getElementById('route-results').classList.add('hidden');
+    }
+
+    async function searchStationsFromInput() {
+      const val = document.getElementById('route-input').value.trim();
+      if (!val) return;
+      expandSheet();
+      showLoadingBanner(true);
+      try {
+        const found = new Map();
+        for (const city of ['Taipei', 'NewTaipei']) {
+          const res = await fetchWithRetry(`${RENDER_PROXY_URL}/Station/City/${city}?$filter=contains(StationName/Zh_tw, '${encodeURIComponent(val)}')&$format=JSON`, 2, 1000);
+          const data = res ? await res.json() : null;
+          if (Array.isArray(data)) data.forEach(st => found.set(city + ':' + st.StationID, { ...st, _city: city }));
+        }
+        stationCandidates = [...found.values()]
+          .sort((a, b) => (b.StationName.Zh_tw === val) - (a.StationName.Zh_tw === val) || a.StationName.Zh_tw.length - b.StationName.Zh_tw.length)
+          .slice(0, 20);
+        renderStationList(stationCandidates, stationCandidates.length ? '' : '找不到符合的站牌，請換個關鍵字試試');
+      } catch (e) {
+        console.warn('站牌搜尋失敗', e);
+        renderStationList([], '站牌搜尋失敗，請稍後再試');
+      } finally {
+        showLoadingBanner(false);
+      }
+    }
+
+    function renderStationList(list, note) {
+      const container = document.getElementById('route-results');
+      if (!list.length) {
+        container.innerHTML = `<div class="p-3 text-sm text-gray-500 text-center">${note || '找不到站牌'}</div>`;
+      } else {
+        container.innerHTML = (note ? `<div class="p-2 text-xs text-gray-500">${note}</div>` : '') + list.map((st, i) => {
+          const routes = [...new Set((st.Stops || []).map(s => s.RouteName && s.RouteName.Zh_tw).filter(Boolean))];
+          const cityLabel = st._city === 'Taipei' ? '臺北市' : '新北市';
+          const dist = st._distance != null ? (st._distance < 1000 ? Math.round(st._distance) + ' m' : (st._distance / 1000).toFixed(1) + ' km') : '';
+          return `
+          <button onclick="openStationBoard(${i})" class="w-full flex items-center justify-between gap-2 p-3 bg-blue-50 hover:bg-blue-100 rounded-xl border border-blue-100 active:scale-[0.98] transition text-left">
+            <span class="font-bold text-blue-700 text-sm flex-shrink-0">${st.StationName.Zh_tw}</span>
+            <span class="text-xs text-gray-500 truncate flex-1">${routes.join('、')}</span>
+            ${dist ? `<span class="text-[10px] text-gray-500 flex-shrink-0">${dist}</span>` : ''}
+            <span class="text-[10px] px-1.5 py-0.5 rounded bg-white text-gray-500 border border-gray-200 flex-shrink-0">${cityLabel}</span>
+          </button>`;
+        }).join('');
+      }
+      container.classList.remove('hidden');
+    }
+
+    function openStationBoard(index) {
+      const st = stationCandidates[index];
+      if (!st) return;
+      currentStation = st;
+      currentView = 'station';
+      document.getElementById('route-results').classList.add('hidden');
+      expandSheet();
+      const pos = st.StationPosition || {};
+      if (pos.PositionLat && pos.PositionLon) {
+        if (stationMarker) map.removeLayer(stationMarker);
+        stationMarker = L.marker([pos.PositionLat, pos.PositionLon]).addTo(map).bindPopup(st.StationName.Zh_tw);
+        map.flyTo([pos.PositionLat, pos.PositionLon], 16);
+      }
+      fetchStationArrivals();
+      startAutoRefresh();
+    }
+
+    function closeStationBoard() {
+      currentView = 'route';
+      currentStation = null;
+      if (stationMarker) { map.removeLayer(stationMarker); stationMarker = null; }
+      if (currentRouteName) renderStopsUI();
+      else document.getElementById('stop-list').innerHTML = '<div class="p-4 text-sm text-gray-500 text-center">搜尋路線或站牌開始查詢</div>';
+    }
+
+    async function fetchStationArrivals() {
+      const st = currentStation;
+      if (!st || currentView !== 'station') return;
+      const stopIDs = [...new Set((st.Stops || []).map(s => s.StopID).filter(Boolean))];
+      let entries = [];
+      try {
+        const results = await Promise.all(stopIDs.map(async (stopID) => {
+          const res = await fetchWithRetry(`${RENDER_PROXY_URL}/EstimatedTimeOfArrival/City/${st._city}?$filter=StopID eq '${stopID}'&$format=JSON`, 1, 500);
+          const data = res ? await res.json() : null;
+          return Array.isArray(data) ? data : [];
+        }));
+        entries = results.flat();
+      } catch (e) {
+        console.warn('站牌到站資料載入失敗', e);
+      }
+      if (currentStation !== st || currentView !== 'station') return;
+      entries.sort((a, b) => {
+        const ea = a.EstimateTime != null ? a.EstimateTime : Infinity;
+        const eb = b.EstimateTime != null ? b.EstimateTime : Infinity;
+        return ea - eb || (a.RouteName.Zh_tw || '').localeCompare(b.RouteName.Zh_tw || '');
+      });
+      const cityLabel = st._city === 'Taipei' ? '臺北市' : '新北市';
+      const header = `
+        <div class="flex items-center gap-2 p-3 bg-blue-50 rounded-xl border border-blue-100 mb-2">
+          <button onclick="closeStationBoard()" class="text-blue-600 text-sm font-bold flex-shrink-0"><i class="fa-solid fa-arrow-left"></i> 返回</button>
+          <span class="font-bold text-blue-700 truncate">${st.StationName.Zh_tw}</span>
+          <span class="text-[10px] px-1.5 py-0.5 rounded bg-white text-gray-500 border border-gray-200 flex-shrink-0 ml-auto">${cityLabel}</span>
+        </div>`;
+      const rows = entries.length ? entries.map(e => {
+        const eta = formatEstimateTime(e.EstimateTime, e.StopStatus);
+        const routeName = (e.RouteName && e.RouteName.Zh_tw) || '';
+        return `
+        <button onclick="openArrivalRoute('${routeName.replace(/'/g, '')}', '${st._city}', ${e.Direction === 1 ? 1 : 0})" class="w-full flex items-center justify-between gap-2 p-3 bg-white hover:bg-gray-50 rounded-xl border border-gray-100 active:scale-[0.98] transition text-left mb-1.5">
+          <span class="font-bold text-gray-800 text-sm truncate">${routeName}</span>
+          <span class="flex items-center gap-2 flex-shrink-0 ml-auto"><span class="text-xs font-bold px-2 py-1 rounded-lg min-w-[4.5rem] text-center ${eta.bgClass}">${eta.text}</span></span>
+        </button>`;
+      }).join('') : '<div class="p-4 text-sm text-gray-500 text-center">目前無即時到站資料（可能已收班）</div>';
+      document.getElementById('stop-list').innerHTML = header + rows;
+    }
+
+    function openArrivalRoute(routeName, city, direction) {
+      currentView = 'route';
+      currentStation = null;
+      if (stationMarker) { map.removeLayer(stationMarker); stationMarker = null; }
+      preferredCity = city;
+      preferredDirection = direction;
+      setSearchMode('route');
+      document.getElementById('route-input').value = routeName;
+      searchBusRouteByName(routeName, true);
+    }
+
+    function triggerSearchFromInput() {
+      if (searchMode === 'station') { searchStationsFromInput(); return; }
+      triggerRouteSearchFromInput();
+    }
+
+    function triggerRouteSearchFromInput() {
       const input = document.getElementById('route-input').value.trim();
       if (input) searchBusRouteByName(input, true);
     }
@@ -1196,6 +1347,7 @@
     }
 
     async function refreshData() {
+      if (currentView === 'station') { await fetchStationArrivals(); startAutoRefresh(); return; }
       if (!currentRouteName) return;
       await fetchLiveDynamicData();
       startAutoRefresh();
