@@ -392,7 +392,7 @@
           const cityLabel = st._city === 'Taipei' ? '臺北市' : '新北市';
           const dist = st._distance != null ? (st._distance < 1000 ? Math.round(st._distance) + ' m' : (st._distance / 1000).toFixed(1) + ' km') : '';
           return `
-          <div role="button" onclick="openStationBoard(${i})" class="w-full bg-white rounded-xl border border-gray-100" style="display:block;padding:12px;margin-bottom:6px;cursor:pointer;text-align:left"><span style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+          <div role="button" onclick="openStationBoard(${i})" class="w-full bg-white rounded-xl border border-gray-100" style="display:block;padding:12px;margin-bottom:6px;cursor:pointer;text-align:left"><span style="display:flex;width:100%;box-sizing:border-box;justify-content:space-between;align-items:center;gap:8px">
             <span class="font-bold text-gray-800" style="font-size:15px;text-align:left">${st.StationName.Zh_tw}<br><span style="font-size:12px;font-weight:400;color:#9ca3af;white-space:normal">${routes.join('、')}${st.StationAddress ? '｜' + st.StationAddress : ''}</span></span>
             
             ${dist ? `<span class="text-[10px] text-gray-500 flex-shrink-0">${dist}</span>` : ''}
