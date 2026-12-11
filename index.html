@@ -214,6 +214,11 @@
     let preferredDirection = null;
     let preferredStopID = null;
     const vehicleInfoCache = new Map();
+    const alertCache = {};
+    const scheduleCache = {};
+    let currentAlerts = [];
+    let currentSchedule = null;
+    const dismissedAlerts = new Set();
     let isExpanded = false;
 
     // 用於防止異步舊回應覆蓋新請求的 Token 機制
@@ -555,6 +560,8 @@
 
         renderRouteBase();
         fetchRouteShape(requestId);
+        fetchRouteAlerts();
+        fetchRouteSchedule();
         await fetchLiveDynamicData(requestId);
 
         // 預設方向沒車、另一方向有車時，自動切換到有車的方向
@@ -745,7 +752,7 @@
           if (!el) return;
           const c = cards[i];
           const entry = Array.isArray(data) ? data.find(e => e.StopID === c.stopID && e.Direction === c.direction) : null;
-          el.textContent = entry ? formatEstimateTime(entry.EstimateTime, entry.StopStatus) : (data ? '—' : '查詢失敗');
+          el.textContent = entry ? formatEstimateTime(entry.EstimateTime, entry.StopStatus).text : (data ? '—' : '查詢失敗');
         });
       }
     }
@@ -813,6 +820,115 @@
           if (marker) marker.setPopupContent(busPopupHtml(bus));
         }
       } catch (e) { /* 車輛資訊查詢失敗時只顯示即時欄位 */ }
+    }
+
+    // --- 營運通告 ---
+    function escapeAlertText(s) { return String(s || '').replace(/</g, '〈').replace(/>/g, '〉'); }
+    async function fetchRouteAlerts() {
+      const container = document.getElementById('alert-container');
+      if (!container || !currentRouteName) return;
+      const city = currentCity, route = currentRouteName;
+      try {
+        if (!alertCache[city]) {
+          const res = await fetch(`${RENDER_PROXY_URL}/Alert/City/${city}`);
+          alertCache[city] = res.ok ? await res.json() : [];
+        }
+        if (city !== currentCity || route !== currentRouteName) return;
+        const stopIDs = new Set();
+        [0, 1].forEach(d => (busDataCache[d] || []).forEach(s => stopIDs.add(s.StopID)));
+        const now = new Date();
+        const endOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59);
+        currentAlerts = (Array.isArray(alertCache[city]) ? alertCache[city] : []).filter(a => {
+          const start = a.StartTime ? new Date(a.StartTime) : null;
+          const end = a.EndTime ? new Date(a.EndTime) : null;
+          if (end && end < now) return false;
+          if (start && start > endOfToday) return false;
+          const scope = a.Scope || {};
+          const byRoute = (scope.Routes || []).some(r => r.RouteName && r.RouteName.Zh_tw === route);
+          const byStop = (scope.Stops || []).some(s => stopIDs.has(s.StopID));
+          return byRoute || byStop;
+        }).sort((a, b) => String(a.StartTime || '').localeCompare(String(b.StartTime || ''))).slice(0, 3);
+        renderRouteAlerts();
+      } catch (e) { currentAlerts = []; renderRouteAlerts(); }
+    }
+    function renderRouteAlerts() {
+      const container = document.getElementById('alert-container');
+      if (!container) return;
+      const list = currentAlerts.filter(a => !dismissedAlerts.has(a.AlertID));
+      if (!list.length) { container.classList.add('hidden'); container.innerHTML = ''; return; }
+      container.classList.remove('hidden');
+      container.innerHTML = list.map(a => {
+        const period = a.StartTime && a.EndTime ? `${String(a.StartTime).slice(5, 16).replace('T', ' ')} ~ ${String(a.EndTime).slice(5, 16).replace('T', ' ')}` : '';
+        const desc = a.Description && a.Description !== a.Title ? escapeAlertText(String(a.Description).slice(0, 120)) : '';
+        return `<div class="flex gap-2 p-2.5 bg-amber-50 border border-amber-200 rounded-xl text-left">
+          <i class="fa-solid fa-triangle-exclamation text-amber-500 mt-0.5 flex-shrink-0"></i>
+          <span class="flex-1 min-w-0">
+            <span class="block text-xs font-bold text-amber-800">${escapeAlertText(a.Title)}</span>
+            ${desc ? `<span class="block text-[11px] text-amber-800 mt-0.5">${desc}</span>` : ''}
+            ${period ? `<span class="block text-[11px] text-gray-500 mt-0.5">${period}</span>` : ''}
+          </span>
+          <button onclick="dismissAlert('${a.AlertID}')" class="text-gray-400 hover:text-red-500 flex-shrink-0 px-1" aria-label="關閉通告">×</button>
+        </div>`;
+      }).join('');
+    }
+    function dismissAlert(id) { dismissedAlerts.add(id); renderRouteAlerts(); }
+
+    // --- 末班車警告 ---
+    async function fetchRouteSchedule() {
+      const city = currentCity, route = currentRouteName;
+      if (!route) return;
+      const key = city + '|' + route;
+      try {
+        if (!scheduleCache[key]) {
+          const res = await fetch(`${RENDER_PROXY_URL}/Schedule/City/${city}?$filter=RouteName/Zh_tw eq '${encodeURIComponent(route)}'&$format=JSON`);
+          scheduleCache[key] = res.ok ? await res.json() : [];
+        }
+        if (city !== currentCity || route !== currentRouteName) return;
+        currentSchedule = scheduleCache[key];
+      } catch (e) { currentSchedule = []; }
+      updateLastBusWarning();
+    }
+    function deriveLastDeparture(dir) {
+      if (!Array.isArray(currentSchedule)) return null;
+      const dayKeys = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+      const todayKey = dayKeys[new Date().getDay()];
+      const times = [];
+      currentSchedule.filter(e => e.Direction === dir).forEach(e => {
+        (e.Frequencys || []).forEach(f => { if (f.ServiceDay && f.ServiceDay[todayKey] && f.EndTime) times.push(f.EndTime); });
+        (e.Timetables || []).forEach(t => {
+          if (t.ServiceDay && t.ServiceDay[todayKey] && t.StopTimes && t.StopTimes.length) {
+            const first = t.StopTimes[0];
+            const dep = first.DepartureTime || first.ArrivalTime;
+            if (dep) times.push(dep);
+          }
+        });
+      });
+      if (!times.length) return null;
+      return times.sort().slice(-1)[0].slice(0, 5);
+    }
+    function updateLastBusWarning() {
+      const container = document.getElementById('lastbus-container');
+      if (!container) return;
+      let message = '';
+      if (currentRouteName) {
+        const dest = destNameForDirection(currentDirection);
+        const last = deriveLastDeparture(currentDirection);
+        const now = new Date();
+        const nowMin = now.getHours() * 60 + now.getMinutes();
+        const busesRunning = realTimeBuses.some(b => b.Direction === currentDirection);
+        if (last) {
+          const parts = last.split(':').map(Number);
+          const lastMin = parts[0] * 60 + parts[1];
+          const diff = lastMin - nowMin;
+          if (diff >= 0 && diff <= 60) message = `⚠️ 往${dest} 末班車 ${last} 發車`;
+          else if (diff < 0 && diff >= -240 && busesRunning) message = `⚠️ 往${dest} 末班車已於 ${last} 發車`;
+        } else if (now.getHours() >= 21 && realTimeBuses.filter(b => b.Direction === currentDirection).length === 1) {
+          message = '⚠️ 本方向僅剩 1 輛車，可能為末班車';
+        }
+      }
+      if (!message) { container.classList.add('hidden'); container.innerHTML = ''; return; }
+      container.classList.remove('hidden');
+      container.innerHTML = `<div class="p-2.5 bg-amber-50 border border-amber-200 rounded-xl text-xs font-bold text-amber-800 text-left">${message}</div>`;
     }
 
     async function fetchLiveDynamicData(reqId = null) {
@@ -971,6 +1087,7 @@
     }
 
     function updateBusMarkers() {
+      updateLastBusWarning();
       if (!Array.isArray(realTimeBuses)) return;
 
       const currentDirBuses = realTimeBuses.filter(b => b.Direction === currentDirection && b.BusPosition);
