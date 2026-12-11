@@ -443,13 +443,13 @@
           // 1. 精準查詢台北市與新北市（同名路線可能兩市都有）
           let candidates = [];
           for (const city of ['Taipei', 'NewTaipei']) {
-            const data = await queryDisplayStop(city, `RouteName/Zh_tw eq '$${cleanInput}'`);
+            const data = await queryDisplayStop(city, `RouteName/Zh_tw eq '${cleanInput}'`);
             if (data) candidates.push(...groupRouteCandidates(data, city));
           }
           // 2. 精準比對找不到時，模糊查詢 contains 兩市
           if (candidates.length === 0) {
             for (const city of ['Taipei', 'NewTaipei']) {
-              const data = await queryDisplayStop(city, `contains(RouteName/Zh_tw, '$${cleanInput}')`);
+              const data = await queryDisplayStop(city, `contains(RouteName/Zh_tw, '${cleanInput}')`);
               if (data) candidates.push(...groupRouteCandidates(data, city));
             }
             candidates.sort((a, b) => a.name.length - b.name.length || a.name.localeCompare(b.name));
@@ -569,10 +569,10 @@
         const to = stops.length ? stops[stops.length - 1].StopName.Zh_tw : '';
         const cityLabel = c.city === 'Taipei' ? '臺北市' : '新北市';
         return `
-          <button onclick="selectRouteCandidate($${i})" class="w-full flex items-center justify-between gap-2 p-3 bg-blue-50 hover:bg-blue-100 rounded-xl border border-blue-100 active:scale-[0.98] transition text-left">
-            <span class="font-bold text-blue-700 text-sm flex-shrink-0">$${c.name}</span>
-            <span class="text-xs text-gray-500 truncate">$${from} → $${to}</span>
-            <span class="text-[10px] px-1.5 py-0.5 rounded bg-white text-gray-500 border border-gray-200 flex-shrink-0">$${cityLabel}</span>
+          <button onclick="selectRouteCandidate(${i})" class="w-full flex items-center justify-between gap-2 p-3 bg-blue-50 hover:bg-blue-100 rounded-xl border border-blue-100 active:scale-[0.98] transition text-left">
+            <span class="font-bold text-blue-700 text-sm flex-shrink-0">${c.name}</span>
+            <span class="text-xs text-gray-500 truncate">${from} → ${to}</span>
+            <span class="text-[10px] px-1.5 py-0.5 rounded bg-white text-gray-500 border border-gray-200 flex-shrink-0">${cityLabel}</span>
           </button>`;
       }).join('');
       container.classList.remove('hidden');
@@ -605,7 +605,7 @@
     async function fetchRouteShape(reqId) {
       try {
         const encodedRouteName = encodeURIComponent(currentRouteName);
-        const res = await fetchWithRetry(`$${RENDER_PROXY_URL}/Shape/City/$${currentCity}?$$filter=RouteName/Zh_tw eq '$${encodedRouteName}'&$$format=JSON`, 2, 1000);
+        const res = await fetchWithRetry(`${RENDER_PROXY_URL}/Shape/City/${currentCity}?$filter=RouteName/Zh_tw eq '${encodedRouteName}'&$format=JSON`, 2, 1000);
         const data = res ? await res.json() : null;
         if (reqId !== activeRequestId || !Array.isArray(data)) return;
         const shapes = { 0: null, 1: null };
