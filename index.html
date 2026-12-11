@@ -145,6 +145,10 @@
         <!-- JS 動態渲染收藏標籤 -->
       </div>
 
+      <!-- 最近查詢與通勤卡片 -->
+      <div id="recent-container" class="hidden mt-2"></div>
+      <div id="commute-container" class="hidden mt-2 space-y-1.5"></div>
+
       <!-- 最近站牌提示條 -->
       <div id="nearest-stop-banner" class="hidden mt-2.5 px-3 py-1.5 bg-cyan-50 border border-cyan-200 rounded-lg text-xs text-cyan-800 flex items-center gap-1.5 font-medium">
         <i class="fa-solid fa-location-dot text-cyan-600"></i>
@@ -206,6 +210,10 @@
     let routeCandidates = [];
     let preselectedRoute = null;
     let routeShapes = { 0: null, 1: null };
+    let preferredCity = null;
+    let preferredDirection = null;
+    let preferredStopID = null;
+    const vehicleInfoCache = new Map();
     let isExpanded = false;
 
     // 用於防止異步舊回應覆蓋新請求的 Token 機制
@@ -231,7 +239,31 @@
       renderFavoritesChips();
 
       if ('serviceWorker' in navigator) {
-        navigator.serviceWorker.register('sw.js').catch(err => console.log('SW register failed:', err));
+        let swReloading = false;
+        navigator.serviceWorker.addEventListener('controllerchange', () => {
+          if (swReloading) return;
+          swReloading = true;
+          window.location.reload();
+        });
+        const showUpdateBanner = (worker) => {
+          if (document.getElementById('sw-update-banner')) return;
+          const banner = document.createElement('button');
+          banner.id = 'sw-update-banner';
+          banner.textContent = '有新版本可用，點此更新';
+          banner.className = 'fixed top-4 left-1/2 -translate-x-1/2 z-[2000] bg-blue-600 text-white text-sm font-bold px-4 py-2.5 rounded-full shadow-lg active:scale-95 transition';
+          banner.onclick = () => { if (worker) worker.postMessage({ type: 'SKIP_WAITING' }); };
+          document.body.appendChild(banner);
+        };
+        navigator.serviceWorker.register('sw.js').then(reg => {
+          if (reg.waiting && navigator.serviceWorker.controller) showUpdateBanner(reg.waiting);
+          reg.addEventListener('updatefound', () => {
+            const newWorker = reg.installing;
+            if (!newWorker) return;
+            newWorker.addEventListener('statechange', () => {
+              if (newWorker.state === 'installed' && navigator.serviceWorker.controller) showUpdateBanner(newWorker);
+            });
+          });
+        }).catch(err => console.log('SW register failed:', err));
       }
     }
 
@@ -455,7 +487,12 @@
             candidates.sort((a, b) => a.name.length - b.name.length || a.name.localeCompare(b.name));
           }
           if (requestId !== activeRequestId) return;
-          if (candidates.length > 1) {
+          if (preferredCity) {
+            const pref = candidates.find(c => c.city === preferredCity);
+            preferredCity = null;
+            if (pref) { routeData = pref.data; currentCity = pref.city; }
+          }
+          if (!routeData && candidates.length > 1) {
             // 多條路線：顯示清單讓使用者選
             routeCandidates = candidates;
             showRouteResults(candidates);
@@ -463,7 +500,7 @@
             expandSheet();
             return;
           }
-          if (candidates.length === 1) {
+          if (!routeData && candidates.length === 1) {
             routeData = candidates[0].data;
             currentCity = candidates[0].city;
           }
@@ -479,6 +516,7 @@
         }
 
         currentRouteName = routeData[0].RouteName.Zh_tw;
+        saveRecentRoute(currentRouteName, currentCity);
         updateStarIcon();
 
         busLayerGroup.clearLayers();
@@ -524,7 +562,11 @@
           const hasBus = (dir) =>
             realTimeBuses.some(b => b.Direction === dir) ||
             (busDataCache[dir] || []).some(s => s.StopStatus === 0 && s.EstimateTime != null);
-          if (!hasBus(currentDirection) && hasBus(1 - currentDirection)) {
+          if (preferredDirection !== null) {
+            if (preferredDirection !== currentDirection) switchDirection(preferredDirection);
+            preferredDirection = null;
+            if (preferredStopID) { const sid = preferredStopID; preferredStopID = null; setTimeout(() => focusStopByID(sid), 300); }
+          } else if (!hasBus(currentDirection) && hasBus(1 - currentDirection)) {
             switchDirection(1 - currentDirection);
           }
         }
@@ -622,6 +664,155 @@
       } catch (e) {
         console.warn('路線軌跡載入失敗，使用站牌連線', e);
       }
+    }
+
+    // --- 通勤卡片 --- 
+    function loadCommuteCards() {
+      try { return JSON.parse(localStorage.getItem('bus_commute_cards') || '[]'); } catch (e) { return []; }
+    }
+    function saveCommuteCards(cards) { localStorage.setItem('bus_commute_cards', JSON.stringify(cards)); }
+    function destNameForDirection(dir) {
+      const btn = document.getElementById(dir === 0 ? 'tab-go' : 'tab-back');
+      return btn ? btn.innerText.replace(/^往\s*/, '').trim() : '';
+    }
+    function pinCommuteStop(stopID) {
+      const stop = (busDataCache[currentDirection] || []).find(s => s.StopID === stopID);
+      if (!stop || !currentRouteName) return;
+      const cards = loadCommuteCards();
+      if (cards.some(c => c.route === currentRouteName && c.direction === currentDirection && c.stopID === stopID)) return;
+      if (cards.length >= 6) { alert('通勤卡片最多 6 張，請先移除一張'); return; }
+      cards.push({
+        route: currentRouteName, city: currentCity, direction: currentDirection, stopID,
+        stopName: typeof stop.StopName === 'string' ? stop.StopName : (stop.StopName && stop.StopName.Zh_tw) || '',
+        destName: destNameForDirection(currentDirection)
+      });
+      saveCommuteCards(cards);
+      renderCommuteCards();
+      refreshCommuteETAs();
+    }
+    function removeCommuteCard(index) {
+      const cards = loadCommuteCards();
+      cards.splice(index, 1);
+      saveCommuteCards(cards);
+      renderCommuteCards();
+      refreshCommuteETAs();
+    }
+    function openCommuteCard(index) {
+      const card = loadCommuteCards()[index];
+      if (!card) return;
+      preferredCity = card.city;
+      preferredDirection = card.direction;
+      preferredStopID = card.stopID;
+      document.getElementById('route-input').value = card.route;
+      searchBusRouteByName(card.route, true);
+    }
+    function renderCommuteCards() {
+      const container = document.getElementById('commute-container');
+      if (!container) return;
+      const cards = loadCommuteCards();
+      if (!cards.length) { container.classList.add('hidden'); container.innerHTML = ''; return; }
+      container.classList.remove('hidden');
+      container.innerHTML = '<div class="text-[11px] font-bold text-gray-500 mb-1"><i class="fa-solid fa-thumbtack text-blue-500"></i> 通勤卡片</div>' +
+        cards.map((c, i) => `
+          <div onclick="openCommuteCard(${i})" class="flex items-center gap-2 p-2.5 bg-blue-50 hover:bg-blue-100 rounded-xl border border-blue-100 cursor-pointer active:scale-[0.98] transition">
+            <span class="font-bold text-blue-700 text-sm flex-shrink-0">${c.route}</span>
+            <span class="flex-1 min-w-0">
+              <span class="block text-xs text-gray-700 truncate">${c.stopName}</span>
+              <span class="block text-[11px] text-gray-500 truncate">往 ${c.destName}</span>
+            </span>
+            <span id="commute-eta-${i}" class="text-xs font-bold text-blue-600 flex-shrink-0">查詢中…</span>
+            <button onclick="event.stopPropagation(); removeCommuteCard(${i})" class="text-gray-400 hover:text-red-500 flex-shrink-0 px-1" aria-label="移除卡片">×</button>
+          </div>`).join('');
+    }
+    async function refreshCommuteETAs() {
+      const cards = loadCommuteCards();
+      if (!cards.length) return;
+      const groups = new Map();
+      cards.forEach((c, i) => {
+        const key = c.city + '|' + c.route;
+        if (!groups.has(key)) groups.set(key, []);
+        groups.get(key).push(i);
+      });
+      for (const [key, indexes] of groups) {
+        const [city, route] = key.split('|');
+        let data = null;
+        try {
+          const res = await fetch(`${RENDER_PROXY_URL}/EstimatedTimeOfArrival/City/${city}?$filter=RouteName/Zh_tw eq '${encodeURIComponent(route)}'&$format=JSON`);
+          data = res.ok ? await res.json() : null;
+        } catch (e) { data = null; }
+        indexes.forEach(i => {
+          const el = document.getElementById('commute-eta-' + i);
+          if (!el) return;
+          const c = cards[i];
+          const entry = Array.isArray(data) ? data.find(e => e.StopID === c.stopID && e.Direction === c.direction) : null;
+          el.textContent = entry ? formatEstimateTime(entry.EstimateTime, entry.StopStatus) : (data ? '—' : '查詢失敗');
+        });
+      }
+    }
+
+    // --- 最近查詢 --- 
+    function loadRecentRoutes() {
+      try { return JSON.parse(localStorage.getItem('bus_recent_routes') || '[]'); } catch (e) { return []; }
+    }
+    function saveRecentRoute(name, city) {
+      if (!name) return;
+      let list = loadRecentRoutes().filter(r => !(r.name === name && r.city === city));
+      list.unshift({ name, city });
+      list = list.slice(0, 5);
+      localStorage.setItem('bus_recent_routes', JSON.stringify(list));
+      renderRecentRoutes();
+    }
+    function renderRecentRoutes() {
+      const container = document.getElementById('recent-container');
+      if (!container) return;
+      const list = loadRecentRoutes();
+      if (!list.length) { container.classList.add('hidden'); container.innerHTML = ''; return; }
+      container.classList.remove('hidden');
+      container.innerHTML = '<div class="flex flex-wrap items-center gap-1.5"><span class="text-[11px] font-bold text-gray-500">最近查詢</span>' +
+        list.map((r, i) => `<button onclick="openRecentRoute(${i})" class="px-2.5 py-1 text-xs font-bold text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-100 rounded-full active:scale-95 transition">${r.name}</button>`).join('') +
+        '</div>';
+    }
+    function openRecentRoute(index) {
+      const r = loadRecentRoutes()[index];
+      if (!r) return;
+      preferredCity = r.city;
+      preferredDirection = null;
+      preferredStopID = null;
+      document.getElementById('route-input').value = r.name;
+      searchBusRouteByName(r.name, true);
+    }
+    function focusStopByID(stopID) {
+      const stop = (busDataCache[currentDirection] || []).find(s => s.StopID === stopID);
+      if (stop && stop.StopPosition) focusStop(stop.StopID, stop.StopPosition.PositionLat, stop.StopPosition.PositionLon);
+    }
+
+    // --- 車輛資訊 --- 
+    function busPopupHtml(bus) {
+      const info = vehicleInfoCache.get(bus.PlateNumb);
+      const dest = destNameForDirection(bus.Direction);
+      let gps = '';
+      if (bus.GPSTime) {
+        const ageSec = Math.max(0, Math.round((Date.now() - new Date(bus.GPSTime).getTime()) / 1000));
+        const ageText = ageSec < 60 ? ageSec + ' 秒前' : Math.round(ageSec / 60) + ' 分鐘前';
+        gps = `<div>GPS 更新：${String(bus.GPSTime).slice(11, 19)}（${ageText}）</div>`;
+      }
+      const speed = bus.Speed != null ? `<div>速度：${bus.Speed} km/h</div>` : '';
+      const lowFloor = info && (info.IsLowFloor === 1 || info.IsLowFloor === true) ? '<div>♿ 低地板公車</div>' : '';
+      return `<div class="text-sm leading-relaxed"><div class="font-bold">🚌 ${bus.PlateNumb}</div>` +
+        (dest ? `<div>往 ${dest}</div>` : '') + speed + gps + lowFloor + '</div>';
+    }
+    async function fetchVehicleInfo(bus) {
+      if (!bus.PlateNumb || vehicleInfoCache.has(bus.PlateNumb)) return;
+      vehicleInfoCache.set(bus.PlateNumb, null);
+      try {
+        const res = await fetch(`${RENDER_PROXY_URL}/Vehicle/City/${currentCity}?$filter=PlateNumb eq '${encodeURIComponent(bus.PlateNumb)}'&$format=JSON`);
+        const data = res.ok ? await res.json() : null;
+        if (Array.isArray(data) && data.length) {
+          vehicleInfoCache.set(bus.PlateNumb, data[0]);
+          const marker = busMarkers.get(bus.PlateNumb);
+          if (marker) marker.setPopupContent(busPopupHtml(bus));
+        }
+      } catch (e) { /* 車輛資訊查詢失敗時只顯示即時欄位 */ }
     }
 
     async function fetchLiveDynamicData(reqId = null) {
@@ -758,6 +949,7 @@
             <span class="px-2.5 py-1 rounded-lg text-xs font-bold ${timeStatus.bgClass} flex-shrink-0">
               ${timeStatus.text}
             </span>
+            <button onclick="event.stopPropagation(); pinCommuteStop('${stop.StopID}')" class="text-gray-400 hover:text-blue-600 px-1 flex-shrink-0" aria-label="加入通勤卡片"><i class="fa-solid fa-thumbtack text-xs"></i></button>
           </div>
         `;
 
@@ -793,6 +985,8 @@
         if (busMarkers.has(plateNumb)) {
           const marker = busMarkers.get(plateNumb);
           marker.setLatLng([busLat, busLng]);
+          marker.setPopupContent(busPopupHtml(bus));
+          fetchVehicleInfo(bus);
         } else {
           const busIcon = L.divIcon({
             className: 'custom-bus-icon',
@@ -802,10 +996,11 @@
           });
 
           const marker = L.marker([busLat, busLng], { icon: busIcon })
-            .bindPopup(`<b>車牌：${plateNumb}</b><br>動態：行駛中`)
+            .bindPopup(busPopupHtml(bus))
             .addTo(busLayerGroup);
 
           busMarkers.set(plateNumb, marker);
+          fetchVehicleInfo(bus);
         }
       });
 
@@ -915,6 +1110,10 @@
       applyTheme(savedTheme ? savedTheme === 'dark'
         : window.matchMedia('(prefers-color-scheme: dark)').matches);
       initMap();
+      renderRecentRoutes();
+      renderCommuteCards();
+      refreshCommuteETAs();
+      setInterval(refreshCommuteETAs, 60000);
     };
   </script>
 </body>
