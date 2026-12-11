@@ -620,7 +620,7 @@
         return `
           <button onclick="selectRouteCandidate(${i})" class="w-full flex items-center justify-between gap-2 p-3 bg-blue-50 hover:bg-blue-100 rounded-xl border border-blue-100 active:scale-[0.98] transition text-left">
             <span class="font-bold text-blue-700 text-sm flex-shrink-0">${c.name}</span>
-            <span class="text-xs text-gray-500 truncate">${from} → ${to}</span>
+            <span class="flex-1 text-xs text-gray-500 truncate">${from} → ${to}</span>
             <span class="text-[10px] px-1.5 py-0.5 rounded bg-white text-gray-500 border border-gray-200 flex-shrink-0">${cityLabel}</span>
           </button>`;
       }).join('');
@@ -727,7 +727,7 @@
               <span class="block text-xs text-gray-700 truncate">${c.stopName}</span>
               <span class="block text-[11px] text-gray-500 truncate">往 ${c.destName}</span>
             </span>
-            <span id="commute-eta-${i}" class="text-xs font-bold text-blue-600 flex-shrink-0">查詢中…</span>
+            <span id="commute-eta-${i}" class="text-xs font-bold text-blue-600 flex-shrink-0 min-w-[4rem] text-center">查詢中…</span>
             <button onclick="event.stopPropagation(); removeCommuteCard(${i})" class="text-gray-400 hover:text-red-500 flex-shrink-0 px-1" aria-label="移除卡片">×</button>
           </div>`).join('');
     }
@@ -1062,10 +1062,12 @@
               </span>
               <span class="font-bold text-gray-800 text-sm">${stopName}</span>
             </div>
-            <span class="px-2.5 py-1 rounded-lg text-xs font-bold ${timeStatus.bgClass} flex-shrink-0">
+            <div class="flex items-center gap-2 flex-shrink-0 ml-auto">
+            <span class="px-2.5 py-1 rounded-lg text-xs font-bold ${timeStatus.bgClass} flex-shrink-0 min-w-[4.5rem] text-center">
               ${timeStatus.text}
             </span>
             <button onclick="event.stopPropagation(); pinCommuteStop('${stop.StopID}')" class="text-gray-400 hover:text-blue-600 px-1 flex-shrink-0" aria-label="加入通勤卡片"><i class="fa-solid fa-thumbtack text-xs"></i></button>
+            </div>
           </div>
         `;
 
