@@ -64,6 +64,35 @@
       border-radius: 50%;
       box-shadow: 0 0 10px rgba(6, 182, 212, 0.8);
     }
+    /* 深色模式 */
+    html.dark body { background-color: #111827; }
+    html.dark .bg-white { background-color: #1f2937 !important; }
+    html.dark .bg-gray-50 { background-color: #111827 !important; }
+    html.dark .bg-gray-100 { background-color: #374151 !important; }
+    html.dark .bg-gray-200 { background-color: #4b5563 !important; }
+    html.dark .bg-blue-50 { background-color: #1e3a8a !important; }
+    html.dark .bg-blue-100 { background-color: #1e40af !important; }
+    html.dark .bg-amber-50 { background-color: #451a03 !important; }
+    html.dark .bg-cyan-50 { background-color: #083344 !important; }
+    html.dark .text-gray-800 { color: #f9fafb !important; }
+    html.dark .text-gray-700 { color: #e5e7eb !important; }
+    html.dark .text-gray-600 { color: #d1d5db !important; }
+    html.dark .text-gray-500 { color: #9ca3af !important; }
+    html.dark .text-gray-400 { color: #9ca3af !important; }
+    html.dark .text-blue-600 { color: #93c5fd !important; }
+    html.dark .text-blue-700 { color: #bfdbfe !important; }
+    html.dark .text-amber-800 { color: #fcd34d !important; }
+    html.dark .text-cyan-800 { color: #a5f3fc !important; }
+    html.dark .border-gray-100, html.dark .border-gray-200 { border-color: #374151 !important; }
+    html.dark .border-blue-100, html.dark .border-blue-200 { border-color: #1d4ed8 !important; }
+    html.dark .border-amber-200 { border-color: #92400e !important; }
+    html.dark .border-cyan-200 { border-color: #155e75 !important; }
+    html.dark input { color: #f9fafb; }
+    html.dark input::placeholder { color: #9ca3af; }
+    html.dark #map { background-color: #111827; }
+    html.dark .leaflet-tile { filter: invert(90%) hue-rotate(180deg) brightness(0.9) contrast(0.9); }
+    html.dark .leaflet-popup-content-wrapper, html.dark .leaflet-popup-tip { background: #1f2937; color: #f9fafb; }
+    html.dark .leaflet-bar a { background-color: #1f2937; color: #f9fafb; border-color: #374151; }
   </style>
 </head>
 <body class="bg-gray-100 relative">
@@ -82,6 +111,10 @@
   <!-- 定位按鈕 -->
   <button onclick="getUserLocation(true)" class="absolute top-4 left-4 z-[1000] bg-white text-gray-700 w-10 h-10 rounded-xl shadow-md flex items-center justify-center active:scale-95 transition">
     <i class="fa-solid fa-crosshairs text-lg text-blue-600"></i>
+  </button>
+  <!-- 深色模式切換 -->
+  <button onclick="toggleTheme()" class="absolute top-4 left-16 z-[1000] bg-white text-gray-700 w-10 h-10 rounded-xl shadow-md flex items-center justify-center active:scale-95 transition">
+    <i id="theme-icon" class="fa-solid fa-moon text-lg text-blue-600"></i>
   </button>
 
   <!-- 底部滑動抽屜 (Bottom Sheet) -->
@@ -129,7 +162,10 @@
       </div>
     </div>
 
-    <!-- 公車動態列表 -->
+    <!-- 搜尋結果清單（多條路線時讓使用者選） -->
+      <div id="route-results" class="hidden mt-2.5 space-y-1.5 max-h-56 overflow-y-auto no-scrollbar"></div>
+
+      <!-- 公車動態列表 -->
     <div class="flex-1 overflow-y-auto p-4 space-y-2 no-scrollbar" id="stop-list">
       <div class="text-center py-8 text-gray-400 text-sm">
         <i class="fa-solid fa-bus text-3xl mb-2 text-gray-300"></i>
@@ -167,6 +203,9 @@
     let countdown = 15;
     let busDataCache = { 0: [], 1: [] };
     let realTimeBuses = [];
+    let routeCandidates = [];
+    let preselectedRoute = null;
+    let routeShapes = { 0: null, 1: null };
     let isExpanded = false;
 
     // 用於防止異步舊回應覆蓋新請求的 Token 機制
@@ -393,28 +432,40 @@
 
       try {
         let routeData = null;
+        document.getElementById('route-results').classList.add('hidden');
 
-        // 1. 依序對台北市與新北市做精準查詢（降低 API 發送量）
-        routeData = await queryDisplayStop('Taipei', `RouteName/Zh_tw eq '${cleanInput}'`);
-        if (routeData) {
-          currentCity = 'Taipei';
+        if (preselectedRoute && preselectedRoute.name === cleanInput) {
+          // 使用者已從搜尋結果清單選好路線
+          routeData = preselectedRoute.data;
+          currentCity = preselectedRoute.city;
+          preselectedRoute = null;
         } else {
-          routeData = await queryDisplayStop('NewTaipei', `RouteName/Zh_tw eq '${cleanInput}'`);
-          if (routeData) {
-            currentCity = 'NewTaipei';
+          // 1. 精準查詢台北市與新北市（同名路線可能兩市都有）
+          let candidates = [];
+          for (const city of ['Taipei', 'NewTaipei']) {
+            const data = await queryDisplayStop(city, `RouteName/Zh_tw eq '$${cleanInput}'`);
+            if (data) candidates.push(...groupRouteCandidates(data, city));
           }
-        }
-
-        // 2. 如果精準比對找不到，依序嘗試模糊查詢 contains
-        if (!routeData) {
-          routeData = await queryDisplayStop('Taipei', `contains(RouteName/Zh_tw, '${cleanInput}')`);
-          if (routeData) {
-            currentCity = 'Taipei';
-          } else {
-            routeData = await queryDisplayStop('NewTaipei', `contains(RouteName/Zh_tw, '${cleanInput}')`);
-            if (routeData) {
-              currentCity = 'NewTaipei';
+          // 2. 精準比對找不到時，模糊查詢 contains 兩市
+          if (candidates.length === 0) {
+            for (const city of ['Taipei', 'NewTaipei']) {
+              const data = await queryDisplayStop(city, `contains(RouteName/Zh_tw, '$${cleanInput}')`);
+              if (data) candidates.push(...groupRouteCandidates(data, city));
             }
+            candidates.sort((a, b) => a.name.length - b.name.length || a.name.localeCompare(b.name));
+          }
+          if (requestId !== activeRequestId) return;
+          if (candidates.length > 1) {
+            // 多條路線：顯示清單讓使用者選
+            routeCandidates = candidates;
+            showRouteResults(candidates);
+            showLoadingBanner(false);
+            expandSheet();
+            return;
+          }
+          if (candidates.length === 1) {
+            routeData = candidates[0].data;
+            currentCity = candidates[0].city;
           }
         }
 
@@ -435,6 +486,7 @@
         busMarkers.clear();
         stopMarkers.clear();
         realTimeBuses = [];
+        routeShapes = { 0: null, 1: null };
 
         [0, 1].forEach(dir => {
           const dirStops = routeData.find(r => r.Direction === dir);
@@ -464,6 +516,7 @@
         switchDirection(0);
 
         renderRouteBase();
+        fetchRouteShape(requestId);
         await fetchLiveDynamicData(requestId);
 
         // 預設方向沒車、另一方向有車時，自動切換到有車的方向
@@ -493,6 +546,81 @@
         if (requestId === activeRequestId) {
           startAutoRefresh();
         }
+      }
+    }
+
+    // 把 DisplayStopOfRoute 結果依 RouteUID 分組成候選路線
+    function groupRouteCandidates(data, city) {
+      const map = new Map();
+      (data || []).forEach(entry => {
+        const key = entry.RouteUID || entry.RouteName.Zh_tw;
+        if (!map.has(key)) map.set(key, { name: entry.RouteName.Zh_tw, city, data: [] });
+        map.get(key).data.push(entry);
+      });
+      return [...map.values()];
+    }
+
+    function showRouteResults(candidates) {
+      const container = document.getElementById('route-results');
+      container.innerHTML = candidates.map((c, i) => {
+        const dir0 = c.data.find(r => r.Direction === 0) || c.data[0];
+        const stops = dir0 && dir0.Stops ? dir0.Stops : [];
+        const from = stops.length ? stops[0].StopName.Zh_tw : '';
+        const to = stops.length ? stops[stops.length - 1].StopName.Zh_tw : '';
+        const cityLabel = c.city === 'Taipei' ? '臺北市' : '新北市';
+        return `
+          <button onclick="selectRouteCandidate($${i})" class="w-full flex items-center justify-between gap-2 p-3 bg-blue-50 hover:bg-blue-100 rounded-xl border border-blue-100 active:scale-[0.98] transition text-left">
+            <span class="font-bold text-blue-700 text-sm flex-shrink-0">$${c.name}</span>
+            <span class="text-xs text-gray-500 truncate">$${from} → $${to}</span>
+            <span class="text-[10px] px-1.5 py-0.5 rounded bg-white text-gray-500 border border-gray-200 flex-shrink-0">$${cityLabel}</span>
+          </button>`;
+      }).join('');
+      container.classList.remove('hidden');
+    }
+
+    function selectRouteCandidate(index) {
+      const candidate = routeCandidates[index];
+      if (!candidate) return;
+      preselectedRoute = candidate;
+      document.getElementById('route-input').value = candidate.name;
+      document.getElementById('route-results').classList.add('hidden');
+      searchBusRouteByName(candidate.name, true);
+    }
+
+    // 解析 TDX Shape 的 WKT Geometry（MULTILINESTRING / LINESTRING）
+    function parseShapeGeometry(geometry) {
+      if (!geometry) return [];
+      const lines = [];
+      const groups = geometry.match(/\(([^()]*)\)/g) || [];
+      groups.forEach(g => {
+        const pts = g.slice(1, -1).split(',').map(pair => {
+          const [lon, lat] = pair.trim().split(/\s+/).map(Number);
+          return [lat, lon];
+        }).filter(p => Number.isFinite(p[0]) && Number.isFinite(p[1]));
+        if (pts.length > 1) lines.push(pts);
+      });
+      return lines;
+    }
+
+    async function fetchRouteShape(reqId) {
+      try {
+        const encodedRouteName = encodeURIComponent(currentRouteName);
+        const res = await fetchWithRetry(`$${RENDER_PROXY_URL}/Shape/City/$${currentCity}?$$filter=RouteName/Zh_tw eq '$${encodedRouteName}'&$$format=JSON`, 2, 1000);
+        const data = res ? await res.json() : null;
+        if (reqId !== activeRequestId || !Array.isArray(data)) return;
+        const shapes = { 0: null, 1: null };
+        data.forEach(entry => {
+          const lines = parseShapeGeometry(entry.Geometry);
+          if (lines.length && (entry.Direction === 0 || entry.Direction === 1)) {
+            shapes[entry.Direction] = (shapes[entry.Direction] || []).concat(lines);
+          }
+        });
+        routeShapes = shapes;
+        renderRouteBase();
+        renderStopsUI();
+        updateBusMarkers();
+      } catch (e) {
+        console.warn('路線軌跡載入失敗，使用站牌連線', e);
       }
     }
 
@@ -578,7 +706,17 @@
         }
       });
 
-      if (routeCoordinates.length > 1) {
+      const shapeLines = routeShapes[currentDirection];
+      if (shapeLines && shapeLines.length > 0) {
+        // 真實道路軌跡
+        L.polyline(shapeLines, {
+          color: '#2563eb',
+          weight: 5,
+          opacity: 0.75,
+          lineCap: 'round',
+          lineJoin: 'round'
+        }).addTo(stopsLayerGroup);
+      } else if (routeCoordinates.length > 1) {
         L.polyline(routeCoordinates, {
           color: '#2563eb',
           weight: 5,
@@ -758,7 +896,24 @@
       else banner.classList.add('hidden');
     }
 
+    // --- 深色模式 ---
+    function applyTheme(dark) {
+      document.documentElement.classList.toggle('dark', dark);
+      localStorage.setItem('bus_theme', dark ? 'dark' : 'light');
+      const icon = document.getElementById('theme-icon');
+      if (icon) icon.className = dark
+        ? 'fa-solid fa-sun text-lg text-amber-400'
+        : 'fa-solid fa-moon text-lg text-blue-600';
+    }
+
+    function toggleTheme() {
+      applyTheme(!document.documentElement.classList.contains('dark'));
+    }
+
     window.onload = () => {
+      const savedTheme = localStorage.getItem('bus_theme');
+      applyTheme(savedTheme ? savedTheme === 'dark'
+        : window.matchMedia('(prefers-color-scheme: dark)').matches);
       initMap();
     };
   </script>
