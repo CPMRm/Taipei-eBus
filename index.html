@@ -455,7 +455,7 @@
       await enrichStationDirectionLabels([st]); if (currentStation !== st || currentView !== 'station') return; const header = `
         <div class="flex items-center gap-2 p-3 bg-blue-50 rounded-xl border border-blue-100 mb-2">
           <button onclick="closeStationBoard()" class="text-blue-600 text-sm font-bold flex-shrink-0"><i class="fa-solid fa-arrow-left"></i> 返回</button>
-          <span class="font-bold text-blue-700 truncate">${st.StationName.Zh_tw}</span>${st._directionLabel || st.StationAddress ? '<span class="text-xs text-gray-500 truncate">' + [st._directionLabel, st.StationAddress ? cleanStationAddress(st.StationAddress) : ''].filter(Boolean).join(' | ') + '</span>' : ''}
+          <span class="font-bold text-blue-700 flex-shrink-0">${st.StationName.Zh_tw}</span>${st._directionLabel || st.StationAddress ? '<span class="text-xs text-gray-500 truncate">' + [st._directionLabel, st.StationAddress ? cleanStationAddress(st.StationAddress) : ''].filter(Boolean).join(' | ') + '</span>' : ''}
           <span class="text-[10px] px-1.5 py-0.5 rounded bg-white text-gray-500 border border-gray-200 flex-shrink-0 ml-auto">${cityLabel}</span>
         </div>`;
       const rows = entries.length ? entries.map(e => {
