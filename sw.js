@@ -1,4 +1,4 @@
-const CACHE_NAME = 'bus-app-v3';
+const CACHE_NAME = 'bus-app-v2026-12-12-6';
 
 self.addEventListener('install', (e) => {
   e.waitUntil(
