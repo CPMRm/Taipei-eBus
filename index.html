@@ -381,7 +381,7 @@
       if (!visible && !includeStopList) { const sl = document.getElementById('stop-list'); if (sl) sl.classList.remove('hidden'); }
     }
 
-    function renderStationList(list, note) {
+    const routeDirectionCache = new Map(); function cleanStationAddress(address) { return String(address || '').replace(/\s*[（(]向[東西南北][）)]\s*$/, ''); } async function fetchRouteDirections(city, routeName) { const key = city + ':' + routeName; if (routeDirectionCache.has(key)) return routeDirectionCache.get(key); const promise = (async () => { try { const filter = encodeURIComponent("RouteName/Zh_tw eq '" + routeName.replace(/'/g, '') + "'"); const res = await fetchWithRetry(RENDER_PROXY_URL + '/DisplayStopOfRoute/City/' + city + '?$filter=' + filter + '&$format=JSON'); const data = res ? await res.json() : null; return Array.isArray(data) ? data : []; } catch (e) { return []; } })(); routeDirectionCache.set(key, promise); return promise; } async function enrichStationDirectionLabels(list) { await Promise.all((list || []).slice(0, 20).map(async st => { if (st._directionLabel !== undefined) return; const stops = (st.Stops || []).filter(s => s.StopID && s.RouteName && s.RouteName.Zh_tw); const reps = [...new Map(stops.map(s => { const city = s._city || st._city; const route = s.RouteName.Zh_tw; return [city + ':' + route + ':' + s.StopID, { city, route, stopID: s.StopID }]; })).values()].slice(0, 4); const destinations = []; await Promise.all(reps.map(async rep => { const directions = await fetchRouteDirections(rep.city, rep.route); for (const dir of directions) { const dirStops = dir.Stops || []; if (dirStops.some(s => s.StopID === rep.stopID)) { const last = [...dirStops].sort((a, b) => (a.StopSequence || 0) - (b.StopSequence || 0)).pop(); const dest = last && last.StopName && last.StopName.Zh_tw; if (dest) destinations.push(dest); break; } } })); const counts = new Map(); destinations.forEach(d => counts.set(d, (counts.get(d) || 0) + 1)); const ranked = [...counts.entries()].sort((a, b) => b[1] - a[1]).map(e => e[0]); st._directionLabel = ranked.length ? '往' + ranked.slice(0, 2).join('・往') : ''; if (st.StationID) document.querySelectorAll('[data-direction-key="' + st.StationID + '"]').forEach(el => { el.textContent = st._directionLabel ? ' ' + st._directionLabel : ''; }); })); } function renderStationList(list, note) { enrichStationDirectionLabels(list);
       setRouteChromeVisible(false);
       const container = document.getElementById('route-results');
       if (!list.length) {
@@ -393,7 +393,7 @@
           const dist = st._distance != null ? (st._distance < 1000 ? Math.round(st._distance) + ' m' : (st._distance / 1000).toFixed(1) + ' km') : '';
           return `
           <div role="button" onclick="openStationBoard(${i})" class="w-full bg-white rounded-xl border border-gray-100" style="display:block;padding:12px;margin-bottom:6px;cursor:pointer;text-align:left"><span style="display:flex;width:100%;box-sizing:border-box;justify-content:space-between;align-items:center;gap:8px">
-            <span class="font-bold text-gray-800" style="font-size:15px;text-align:left">${st.StationName.Zh_tw}<br><span style="font-size:12px;font-weight:400;color:#9ca3af;white-space:normal">${routes.join('、')}${st.StationAddress ? '｜' + st.StationAddress : ''}</span></span>
+            <span class="font-bold text-gray-800" style="font-size:15px;text-align:left">${st.StationName.Zh_tw}<br><span style="font-size:12px;font-weight:400;color:#9ca3af;white-space:normal">${routes.join('、')}<span data-direction-key="${st.StationID || ''}">${st._directionLabel ? ' ' + st._directionLabel : ''}</span>${st.StationAddress ? '｜' + cleanStationAddress(st.StationAddress) : ''}</span></span>
             
             ${dist ? `<span class="text-[10px] text-gray-500 flex-shrink-0">${dist}</span>` : ''}
             <span class="text-[10px] px-1.5 py-0.5 rounded bg-white text-gray-500 border border-gray-200 flex-shrink-0">${cityLabel}</span>
@@ -452,10 +452,10 @@
         return ea - eb || (a.RouteName.Zh_tw || '').localeCompare(b.RouteName.Zh_tw || '');
       });
       const cityLabel = stationCityLabel(st);
-      const header = `
+      await enrichStationDirectionLabels([st]); if (currentStation !== st || currentView !== 'station') return; const header = `
         <div class="flex items-center gap-2 p-3 bg-blue-50 rounded-xl border border-blue-100 mb-2">
           <button onclick="closeStationBoard()" class="text-blue-600 text-sm font-bold flex-shrink-0"><i class="fa-solid fa-arrow-left"></i> 返回</button>
-          <span class="font-bold text-blue-700 truncate">${st.StationName.Zh_tw}</span>
+          <span class="font-bold text-blue-700 truncate">${st.StationName.Zh_tw}</span>${st._directionLabel || st.StationAddress ? '<span class="text-xs text-gray-500 truncate">' + [st._directionLabel, st.StationAddress ? cleanStationAddress(st.StationAddress) : ''].filter(Boolean).join(' | ') + '</span>' : ''}
           <span class="text-[10px] px-1.5 py-0.5 rounded bg-white text-gray-500 border border-gray-200 flex-shrink-0 ml-auto">${cityLabel}</span>
         </div>`;
       const rows = entries.length ? entries.map(e => {
