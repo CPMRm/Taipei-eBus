@@ -186,7 +186,7 @@
     <div class="p-3 bg-gray-50 border-t border-gray-100 flex items-center justify-between text-xs text-gray-500">
       <div class="flex items-center gap-1.5">
         <span id="status-dot" class="inline-block w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
-        <span id="update-timer">自動更新：15s</span>
+        <span id="update-timer">自動更新：15s</span> <span id="app-version" class="opacity-70">v2026.12.12-6</span>
       </div>
       <button onclick="refreshData()" class="text-blue-600 font-medium flex items-center gap-1 active:rotate-180 transition">
         <i class="fa-solid fa-rotate-right"></i> 手動更新
@@ -669,7 +669,7 @@
         const res = await fetchWithRetry(url, 2, 1000);
         if (res) {
           const data = await res.json();
-          if (Array.isArray(data) && data.length > 0) return data;
+          if (Array.isArray(data)) return data; // 空陣列＝真的查無；錯誤才回傳 null，避免誤報找不到路線
         }
       } catch (e) {
         console.warn(`Query ${city} failed:`, e);
@@ -678,7 +678,7 @@
     }
 
     // 主搜尋邏輯
-    async function searchBusRouteByName(input, isManual = false) {
+    async function searchBusRouteByName(input, isManual = false, isAutoRetry = false) {
       if (!input) return;
 
       clearInterval(autoRefreshTimer);
@@ -687,7 +687,7 @@
       showLoadingBanner(true, "伺服器連線中，請稍候...");
 
       try {
-        let routeData = null;
+        let routeData = null; let hadQueryError = false; // 任一市查詢錯誤（null）≠ 查無（空陣列）
         document.getElementById('route-results').classList.add('hidden');
 
         if (preselectedRoute && preselectedRoute.name === cleanInput) {
@@ -700,13 +700,13 @@
           let candidates = [];
           for (const city of ['Taipei', 'NewTaipei']) {
             const data = await queryDisplayStop(city, `RouteName/Zh_tw eq '${cleanInput}'`);
-            if (data) candidates.push(...groupRouteCandidates(data, city));
+            if (data === null) hadQueryError = true; else if (data.length) candidates.push(...groupRouteCandidates(data, city));
           }
           // 2. 精準比對找不到時，模糊查詢 contains 兩市
           if (candidates.length === 0) {
             for (const city of ['Taipei', 'NewTaipei']) {
               const data = await queryDisplayStop(city, `contains(RouteName/Zh_tw, '${cleanInput}')`);
-              if (data) candidates.push(...groupRouteCandidates(data, city));
+              if (data === null) hadQueryError = true; else if (data.length) candidates.push(...groupRouteCandidates(data, city));
             }
             candidates.sort((a, b) => a.name.length - b.name.length || a.name.localeCompare(b.name));
           }
@@ -733,7 +733,7 @@
         if (requestId !== activeRequestId) return;
 
         if (!routeData || routeData.length === 0) {
-          showLoadingBanner(true, "找不到該公車路線，請確認輸入是否有誤！");
+          if (hadQueryError && !isAutoRetry) { showLoadingBanner(true, "資料來源忙碌，正在重試…"); setTimeout(() => { if (requestId === activeRequestId) searchBusRouteByName(input, isManual, true); }, 1500); return; } if (hadQueryError) { showLoadingBanner(true, "資料來源忙碌，請稍後再試"); } else { showLoadingBanner(true, "找不到該公車路線，請確認輸入是否有誤！"); }
           setTimeout(() => showLoadingBanner(false), 3000);
           startAutoRefresh();
           return;
@@ -806,7 +806,7 @@
       } catch (err) {
         console.error('Search error:', err);
         if (requestId === activeRequestId) {
-          showLoadingBanner(true, "連線較慢，正在嘗試重新連線...");
+          showLoadingBanner(true, isAutoRetry ? "資料來源忙碌，請稍後再試" : "資料來源忙碌，正在重試…"); if (!isAutoRetry) setTimeout(() => { if (requestId === activeRequestId) searchBusRouteByName(input, isManual, true); }, 1500);
           setTimeout(() => showLoadingBanner(false), 4000);
           document.getElementById('status-dot').className = 'inline-block w-2 h-2 rounded-full bg-red-500';
         }
