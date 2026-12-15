@@ -145,6 +145,29 @@
         </button>
       </div>
 
+
+      <!-- 分類快捷鍵（比照台北等公車：點了以該字搜尋路線） -->
+      <div id="category-chips" class="flex gap-1.5 overflow-x-auto pt-2.5 no-scrollbar">
+        <button onclick="searchCategory('紅')" class="px-3 py-1 bg-gray-100 hover:bg-gray-200 text-gray-600 rounded-full text-xs font-bold flex-shrink-0 transition active:scale-95">紅</button>
+        <button onclick="searchCategory('藍')" class="px-3 py-1 bg-gray-100 hover:bg-gray-200 text-gray-600 rounded-full text-xs font-bold flex-shrink-0 transition active:scale-95">藍</button>
+        <button onclick="searchCategory('綠')" class="px-3 py-1 bg-gray-100 hover:bg-gray-200 text-gray-600 rounded-full text-xs font-bold flex-shrink-0 transition active:scale-95">綠</button>
+        <button onclick="searchCategory('棕')" class="px-3 py-1 bg-gray-100 hover:bg-gray-200 text-gray-600 rounded-full text-xs font-bold flex-shrink-0 transition active:scale-95">棕</button>
+        <button onclick="searchCategory('橘')" class="px-3 py-1 bg-gray-100 hover:bg-gray-200 text-gray-600 rounded-full text-xs font-bold flex-shrink-0 transition active:scale-95">橘</button>
+        <button onclick="searchCategory('小')" class="px-3 py-1 bg-gray-100 hover:bg-gray-200 text-gray-600 rounded-full text-xs font-bold flex-shrink-0 transition active:scale-95">小</button>
+        <button onclick="searchCategory('幹線')" class="px-3 py-1 bg-gray-100 hover:bg-gray-200 text-gray-600 rounded-full text-xs font-bold flex-shrink-0 transition active:scale-95">幹線</button>
+        <button onclick="searchCategory('先導')" class="px-3 py-1 bg-gray-100 hover:bg-gray-200 text-gray-600 rounded-full text-xs font-bold flex-shrink-0 transition active:scale-95">先導</button>
+        <button onclick="searchCategory('市民')" class="px-3 py-1 bg-gray-100 hover:bg-gray-200 text-gray-600 rounded-full text-xs font-bold flex-shrink-0 transition active:scale-95">市民</button>
+        <button onclick="searchCategory('跳蛙')" class="px-3 py-1 bg-gray-100 hover:bg-gray-200 text-gray-600 rounded-full text-xs font-bold flex-shrink-0 transition active:scale-95">跳蛙</button>
+        <button onclick="searchCategory('內科')" class="px-3 py-1 bg-gray-100 hover:bg-gray-200 text-gray-600 rounded-full text-xs font-bold flex-shrink-0 transition active:scale-95">內科</button>
+        <button onclick="searchCategory('南軟')" class="px-3 py-1 bg-gray-100 hover:bg-gray-200 text-gray-600 rounded-full text-xs font-bold flex-shrink-0 transition active:scale-95">南軟</button>
+        <button onclick="searchCategory('夜間')" class="px-3 py-1 bg-gray-100 hover:bg-gray-200 text-gray-600 rounded-full text-xs font-bold flex-shrink-0 transition active:scale-95">夜間</button>
+        <button onclick="searchCategory('貓空')" class="px-3 py-1 bg-gray-100 hover:bg-gray-200 text-gray-600 rounded-full text-xs font-bold flex-shrink-0 transition active:scale-95">貓空</button>
+        <button onclick="searchCategory('懷恩')" class="px-3 py-1 bg-gray-100 hover:bg-gray-200 text-gray-600 rounded-full text-xs font-bold flex-shrink-0 transition active:scale-95">懷恩</button>
+        <button onclick="searchCategory('F')" class="px-3 py-1 bg-gray-100 hover:bg-gray-200 text-gray-600 rounded-full text-xs font-bold flex-shrink-0 transition active:scale-95">F</button>
+        <button onclick="searchCategory('R')" class="px-3 py-1 bg-gray-100 hover:bg-gray-200 text-gray-600 rounded-full text-xs font-bold flex-shrink-0 transition active:scale-95">R</button>
+        <button onclick="searchCategory('T')" class="px-3 py-1 bg-gray-100 hover:bg-gray-200 text-gray-600 rounded-full text-xs font-bold flex-shrink-0 transition active:scale-95">T</button>
+      </div>
+
       <!-- 常用收藏路線晶片 (Chips) -->
       <div id="favorites-container" class="flex gap-1.5 overflow-x-auto pt-2.5 no-scrollbar hidden">
         <!-- JS 動態渲染收藏標籤 -->
@@ -186,7 +209,7 @@
     <div class="p-3 bg-gray-50 border-t border-gray-100 flex items-center justify-between text-xs text-gray-500">
       <div class="flex items-center gap-1.5">
         <span id="status-dot" class="inline-block w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
-        <span id="update-timer">自動更新：15s</span> <span id="app-version" class="opacity-70">v2026.12.12-6</span>
+        <span id="update-timer">自動更新：15s</span> <span id="app-version" class="opacity-70">v2026.12.15-1</span>
       </div>
       <button onclick="refreshData()" class="text-blue-600 font-medium flex items-center gap-1 active:rotate-180 transition">
         <i class="fa-solid fa-rotate-right"></i> 手動更新
@@ -232,6 +255,107 @@
     let currentSchedule = null;
     const dismissedAlerts = new Set();
     let isExpanded = false;
+    // 路線搜尋走 Route 端點（輕量欄位），不再用 DisplayStopOfRoute contains
+    // 抓全部站序（payload 大又慢、容易逾時或撞 TDX 瞬間限流）。
+    // 候選選定後才以完整名稱查 DisplayStopOfRoute 載入站序。
+    const ROUTE_SEARCH_SELECT = 'RouteUID,RouteName,DepartureStopNameZh,DestinationStopNameZh,SubRoutes';
+
+    // 跳蛙公車：TDX 正式名稱多數沒有「跳蛙」字（如「蘆洲-南港」），
+    // contains 只查得到 853跳蛙/939跳蛙，故內建名單（全部新北）合併顯示。
+    const JUMP_FROG_ROUTE_NAMES = [
+      '瑞芳-松山車站(北客)',
+      '瑞芳-內科(北客)',
+      '中和自立路-新店',
+      '捷運七張站-全球工業區',
+      '新店北新路-政大一街',
+      '三重-內科',
+      '蘆洲-中正高中',
+      '土城-南天母廣場',
+      '五股-內湖科技園區',
+      '中和左岸社區-捷運頂溪站',
+      '中和環河西路-永和仁愛路',
+      '捷運頂溪站-捷運頂埔站',
+      '土城金城路-樹林大安路',
+      '萬里-內湖科技園區',
+      '林口(文化三路)-捷運圓山站',
+      '捷運蘆洲站-內湖科技園區',
+      '林口-捷運圓山站',
+      '林口-內湖科技園區',
+      '林口-臺北長庚醫院',
+      '林口-臺北車站(承德)',
+      '林口(文化北路)-捷運圓山站',
+      '林口-板橋',
+      '林口-捷運府中站',
+      '新店-汐止',
+      '汐止-台北101',
+      '瑞芳-松山車站(基客)',
+      '瑞芳-內科(基客)',
+      '瑞芳-南港',
+      '蘆洲中正路-士林中正路',
+      '淡水-內湖科技園區',
+      '淡水-國道1號-南港車站',
+      '淡水新市鎮-板橋',
+      '新店(綠中海)-捷運新店站',
+      '蘆洲-南港',
+      '蘆洲-內湖',
+      '三峽-捷運台大醫院站',
+      '鶯歌火車站-中正紀念堂',
+      '捷運景安站-三峽臺北大學',
+      '泰山-內湖',
+      '泰山-內湖(直達)',
+      '853跳蛙',
+      '石門-捷運紅樹林站',
+      '939跳蛙',
+      '鶯歌火車站-松山機場',
+      '新店高中-三峽',
+      '三峽-內科',
+      '三峽-捷運府中站',
+      '三峽-臺北市信義區',
+      '捷運忠孝復興站-三峽',
+      '中和-新北板橋公車站',
+      '林口-捷運忠孝敦化站',
+      '樹林後火車站-海洋公園',
+      '湯泉-大坪林-湯泉',
+      '台北小城-大坪林',
+      '湯泉-崇光中學',
+      '湯泉-十四張-大坪林'
+    ];
+    const JUMP_FROG_TERMINALS = {
+      '853跳蛙': ['三芝', '捷運紅樹林站'],
+      '939跳蛙': ['三峽', '臺北市政府']
+    };
+
+    // 關鍵字正規化：全形連字號/括號轉半形、去掉空白、去掉尾綴「跳蛙公車/公車」
+    // （例：石門-捷運紅樹林站 跳蛙公車 → 石門-捷運紅樹林站；跳蛙公車 → 跳蛙）
+    function normalizeRouteKeyword(input) {
+      let value = String(input || '').trim()
+        .replace(/[－—–―]/g, '-')
+        .replace(/（/g, '(').replace(/）/g, ')')
+        .replace(/\s+/g, '');
+      if (value.endsWith('跳蛙公車')) value = value.slice(0, -4) || '跳蛙';
+      else if (value.length > 2 && value.endsWith('公車')) value = value.slice(0, -2);
+      return value;
+    }
+
+    function escapeHtml(text) {
+      return String(text || '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch]));
+    }
+
+    // 由路線名拆起訖（跳蛙內建名單顯示用，近似即可）
+    function splitRouteTerminals(name) {
+      if (JUMP_FROG_TERMINALS[name]) return JUMP_FROG_TERMINALS[name];
+      const parts = String(name || '').split('-').filter(Boolean);
+      if (parts.length >= 2) return [parts[0], parts[parts.length - 1]];
+      return ['', ''];
+    }
+
+    function jumpFrogCandidates() {
+      return JUMP_FROG_ROUTE_NAMES.map(name => {
+        const [from, to] = splitRouteTerminals(name);
+        return { name, city: 'NewTaipei', from, to, data: null };
+      });
+    }
+
 
     // 用於防止異步舊回應覆蓋新請求的 Token 機制
     let activeRequestId = 0;
@@ -333,6 +457,14 @@
       searchBusRouteByName(routeName, true);
     }
 
+    // 分類快捷鍵：以分類字搜尋（跳蛙走內建名單，見 searchBusRouteByName）
+    function searchCategory(category) {
+      setSearchMode('route');
+      setRouteChromeVisible(true);
+      document.getElementById('route-input').value = category;
+      searchBusRouteByName(category, true);
+    }
+
     // --- 站牌搜尋與站牌看板 ---
     function setSearchMode(mode) {
       if (mode === 'route') setRouteChromeVisible(true);
@@ -347,6 +479,8 @@
       if (input) input.placeholder = mode === 'station' ? '搜尋站牌 (如: 福德里、捷運西門站)' : '搜尋公車路線 (如: 307, 667, 265區)';
       const bookmarkBtn = document.getElementById('bookmark-btn');
       if (bookmarkBtn) bookmarkBtn.classList.toggle('hidden', mode === 'station');
+      const categoryChips = document.getElementById('category-chips');
+      if (categoryChips) categoryChips.classList.toggle('hidden', mode === 'station');
       document.getElementById('route-results').classList.add('hidden');
     }
 
@@ -677,60 +811,98 @@
       return null;
     }
 
+    // 路線搜尋查詢（Route 端點＋輕量欄位）：空陣列＝查無，錯誤回 null
+    async function queryRoute(city, filterStr) {
+      try {
+        const url = `${RENDER_PROXY_URL}/Route/City/${city}?$filter=${encodeURIComponent(filterStr)}&$select=${encodeURIComponent(ROUTE_SEARCH_SELECT)}&$format=JSON`;
+        const res = await fetchWithRetry(url, 2, 1000);
+        if (res) {
+          const data = await res.json();
+          if (Array.isArray(data)) return data;
+        }
+      } catch (e) {
+        console.warn(`Route query ${city} failed:`, e);
+      }
+      return null;
+    }
+
     // 主搜尋邏輯
     async function searchBusRouteByName(input, isManual = false, isAutoRetry = false) {
       if (!input) return;
 
       clearInterval(autoRefreshTimer);
       const requestId = ++activeRequestId;
-      const cleanInput = input.trim();
+      const cleanInput = normalizeRouteKeyword(input);
+      const filterValue = cleanInput.replace(/'/g, '');
       showLoadingBanner(true, "伺服器連線中，請稍候...");
 
       try {
         let routeData = null; let hadQueryError = false; // 任一市查詢錯誤（null）≠ 查無（空陣列）
         document.getElementById('route-results').classList.add('hidden');
 
+        let candidates = [];
         if (preselectedRoute && preselectedRoute.name === cleanInput) {
-          // 使用者已從搜尋結果清單選好路線
-          routeData = preselectedRoute.data;
-          currentCity = preselectedRoute.city;
+          // 使用者已從搜尋結果清單選好路線（含跳蛙內建名單）
+          candidates = [preselectedRoute];
           preselectedRoute = null;
+        } else if (cleanInput === '跳蛙') {
+          // 跳蛙特例：內建名單為主，合併 contains 查得到的（853跳蛙/939跳蛙）去重；
+          // 查詢失敗也不擋，內建名單照樣顯示
+          candidates = jumpFrogCandidates();
+          const seen = new Set(candidates.map(c => c.city + ':' + c.name));
+          for (const city of ['Taipei', 'NewTaipei']) {
+            const data = await queryRoute(city, `contains(RouteName/Zh_tw, '跳蛙')`);
+            if (data === null) continue;
+            routeCandidatesFromRouteData(data, city).forEach(c => {
+              const key = c.city + ':' + c.name;
+              if (!seen.has(key)) { seen.add(key); candidates.push(c); }
+            });
+          }
+          if (requestId !== activeRequestId) return;
+          routeCandidates = candidates;
+          showRouteResults(candidates);
+          showLoadingBanner(false);
+          expandSheet();
+          return;
         } else {
           // 1. 精準查詢台北市與新北市（同名路線可能兩市都有）
-          let candidates = [];
           for (const city of ['Taipei', 'NewTaipei']) {
-            const data = await queryDisplayStop(city, `RouteName/Zh_tw eq '${cleanInput}'`);
-            if (data === null) hadQueryError = true; else if (data.length) candidates.push(...groupRouteCandidates(data, city));
+            const data = await queryRoute(city, `RouteName/Zh_tw eq '${filterValue}'`);
+            if (data === null) hadQueryError = true; else if (data.length) candidates.push(...routeCandidatesFromRouteData(data, city));
           }
           // 2. 精準比對找不到時，模糊查詢 contains 兩市
           if (candidates.length === 0) {
             for (const city of ['Taipei', 'NewTaipei']) {
-              const data = await queryDisplayStop(city, `contains(RouteName/Zh_tw, '${cleanInput}')`);
-              if (data === null) hadQueryError = true; else if (data.length) candidates.push(...groupRouteCandidates(data, city));
+              const data = await queryRoute(city, `contains(RouteName/Zh_tw, '${filterValue}')`);
+              if (data === null) hadQueryError = true; else if (data.length) candidates.push(...routeCandidatesFromRouteData(data, city));
             }
-            candidates.sort((a, b) => a.name.length - b.name.length || a.name.localeCompare(b.name));
-          }
-          if (requestId !== activeRequestId) return;
-          if (preferredCity) {
-            const pref = candidates.find(c => c.city === preferredCity);
-            preferredCity = null;
-            if (pref) { routeData = pref.data; currentCity = pref.city; }
-          }
-          if (!routeData && candidates.length > 1) {
-            // 多條路線：顯示清單讓使用者選
-            routeCandidates = candidates;
-            showRouteResults(candidates);
-            showLoadingBanner(false);
-            expandSheet();
-            return;
-          }
-          if (!routeData && candidates.length === 1) {
-            routeData = candidates[0].data;
-            currentCity = candidates[0].city;
+            candidates.sort((a, b) => a.name.length - b.name.length || a.name.localeCompare(b.name, 'zh-Hant'));
+            candidates = candidates.slice(0, 60);
           }
         }
-
         if (requestId !== activeRequestId) return;
+
+        if (preferredCity) {
+          const pref = candidates.find(c => c.city === preferredCity);
+          preferredCity = null;
+          if (pref) candidates = [pref];
+        }
+        if (candidates.length > 1) {
+          // 多條路線：顯示清單讓使用者選
+          routeCandidates = candidates;
+          showRouteResults(candidates);
+          showLoadingBanner(false);
+          expandSheet();
+          return;
+        }
+        if (candidates.length === 1) {
+          // 選定路線後以完整名稱載入站序（既有 DisplayStopOfRoute exact 流程）
+          currentCity = candidates[0].city;
+          const data = await queryDisplayStop(currentCity, `RouteName/Zh_tw eq '${candidates[0].name.replace(/'/g, '')}'`);
+          if (requestId !== activeRequestId) return;
+          if (data === null) hadQueryError = true;
+          else if (data.length) routeData = data;
+        }
 
         if (!routeData || routeData.length === 0) {
           if (hadQueryError && !isAutoRetry) { showLoadingBanner(true, "資料來源忙碌，正在重試…"); setTimeout(() => { if (requestId === activeRequestId) searchBusRouteByName(input, isManual, true); }, 1500); return; } if (hadQueryError) { showLoadingBanner(true, "資料來源忙碌，請稍後再試"); } else { showLoadingBanner(true, "找不到該公車路線，請確認輸入是否有誤！"); }
@@ -817,13 +989,22 @@
       }
     }
 
-    // 把 DisplayStopOfRoute 結果依 RouteUID 分組成候選路線
-    function groupRouteCandidates(data, city) {
+    // 把 Route 端點結果轉成候選路線（名稱＋起訖＋城市，依 RouteUID/名稱去重）
+    function routeCandidatesFromRouteData(data, city) {
       const map = new Map();
       (data || []).forEach(entry => {
-        const key = entry.RouteUID || entry.RouteName.Zh_tw;
-        if (!map.has(key)) map.set(key, { name: entry.RouteName.Zh_tw, city, data: [] });
-        map.get(key).data.push(entry);
+        const name = entry.RouteName && entry.RouteName.Zh_tw;
+        if (!name) return;
+        const key = entry.RouteUID || (city + ':' + name);
+        if (map.has(key)) return;
+        const [splitFrom, splitTo] = splitRouteTerminals(name);
+        map.set(key, {
+          name,
+          city,
+          from: entry.DepartureStopNameZh || splitFrom,
+          to: entry.DestinationStopNameZh || splitTo,
+          data: null
+        });
       });
       return [...map.values()];
     }
@@ -831,17 +1012,14 @@
     function showRouteResults(candidates) {
       const container = document.getElementById('route-results');
       container.innerHTML = candidates.map((c, i) => {
-        const dir0 = c.data.find(r => r.Direction === 0) || c.data[0];
-        const stops = dir0 && dir0.Stops ? dir0.Stops : [];
-        const from = stops.length ? stops[0].StopName.Zh_tw : '';
-        const to = stops.length ? stops[stops.length - 1].StopName.Zh_tw : '';
         const cityLabel = c.city === 'Taipei' ? '臺北市' : '新北市';
+        const terminals = (c.from || c.to) ? `${escapeHtml(c.from)} → ${escapeHtml(c.to)}` : '';
         return `
           <button onclick="selectRouteCandidate(${i})" class="w-full flex items-center justify-between gap-2 p-3 bg-blue-50 hover:bg-blue-100 rounded-xl border border-blue-100 active:scale-[0.98] transition text-left">
-            <span class="font-bold text-blue-700 text-sm flex-shrink-0">${c.name}</span>
-            <span class="flex-1 text-xs text-gray-500 truncate">${from} → ${to}</span>
-            <span class="text-[10px] px-1.5 py-0.5 rounded bg-white text-gray-500 border border-gray-200 flex-shrink-0">${cityLabel}</span></span><span class="text-gray-400" style="display:block;font-size:11px;margin-top:1px;text-align:left;color:#9ca3af">${st.StationPosition ? st.StationPosition.PositionLat.toFixed(5) + ', ' + st.StationPosition.PositionLon.toFixed(5) : ''}</span>
-          </button>`;
+            <span class="font-bold text-blue-700 text-sm flex-shrink-0">${escapeHtml(c.name)}</span>
+            <span class="flex-1 text-xs text-gray-500 truncate">${terminals}</span>
+            <span class="text-[10px] px-1.5 py-0.5 rounded bg-white text-gray-500 border border-gray-200 flex-shrink-0">${cityLabel}</span>
+          </button>`;
       }).join('');
       container.classList.remove('hidden');
     }
